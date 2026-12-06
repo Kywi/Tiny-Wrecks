@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a4dd5c3b30eacd409e322fda21a545b, type: 3}
+  m_Name: StuntBikeConfig
+  m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
+  vehicleName: Stunt ATV
+  visualStyle: 4
+  chassisMass: 2.9
+  chassisLinearDamping: 0.16
+  chassisAngularDamping: 1.3
+  centerOfMassOffset: {x: 0, y: -0.2}
+  wheelMass: 0.65
+  wheelRadius: 0.4
+  headMass: 0.19
+  chassisSize: {x: 1.35, y: 0.5}
+  wheelBaseHalfWidth: 0.54
+  wheelMountY: -0.34
+  driverNeckOffset: {x: -0.06, y: 0.5}
+  headRadius: 0.27
+  maxWheelMotorSpeed: 1200
+  wheelAcceleration: 3800
+  maxMotorTorque: 340
+  suspensionFrequency: 6.2
+  suspensionDampingRatio: 0.42
+  suspensionAngle: 90
+  airPitchTorque: 24
+  groundedWheelieTorque: 2.4
+  maxAngularSpeed: 390
+  maxUpwardVelocity: 10.8
+  headAngleLimit: 26
+  headWobbleFrequency: 3.5
+  headWobbleDampingRatio: 0.88
+  countersVehicles:
+  - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}
+  counteredByVehicles:
+  - {fileID: 11400000, guid: db3e39948dc6aa748842341e1408ec81, type: 2}
+  - {fileID: 11400000, guid: 20c0e95e746960b418fdcab4b1af1325, type: 2}

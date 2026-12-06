@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a4dd5c3b30eacd409e322fda21a545b, type: 3}
+  m_Name: MonsterTruckConfig
+  m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
+  vehicleName: Monster Truck
+  visualStyle: 1
+  chassisMass: 5.8
+  chassisLinearDamping: 0.18
+  chassisAngularDamping: 1.5
+  centerOfMassOffset: {x: 0, y: -0.3}
+  wheelMass: 1.25
+  wheelRadius: 0.58
+  headMass: 0.24
+  chassisSize: {x: 2.1, y: 0.7}
+  wheelBaseHalfWidth: 0.86
+  wheelMountY: -0.5
+  driverNeckOffset: {x: -0.12, y: 0.64}
+  headRadius: 0.28
+  maxWheelMotorSpeed: 950
+  wheelAcceleration: 2700
+  maxMotorTorque: 560
+  suspensionFrequency: 5
+  suspensionDampingRatio: 0.44
+  suspensionAngle: 90
+  airPitchTorque: 26
+  groundedWheelieTorque: 1.6
+  maxAngularSpeed: 280
+  maxUpwardVelocity: 10.2
+  headAngleLimit: 28
+  headWobbleFrequency: 3.2
+  headWobbleDampingRatio: 0.88
+  countersVehicles:
+  - {fileID: 11400000, guid: 20c0e95e746960b418fdcab4b1af1325, type: 2}
+  - {fileID: 11400000, guid: e60de1cf91cb5c7429a22644e283d2be, type: 2}
+  counteredByVehicles:
+  - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}

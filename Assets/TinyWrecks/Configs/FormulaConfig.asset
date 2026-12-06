@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a4dd5c3b30eacd409e322fda21a545b, type: 3}
+  m_Name: FormulaConfig
+  m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
+  vehicleName: Formula Racer
+  visualStyle: 2
+  chassisMass: 3.8
+  chassisLinearDamping: 0.14
+  chassisAngularDamping: 1.7
+  centerOfMassOffset: {x: 0, y: -0.22}
+  wheelMass: 0.72
+  wheelRadius: 0.36
+  headMass: 0.2
+  chassisSize: {x: 2.35, y: 0.4}
+  wheelBaseHalfWidth: 0.94
+  wheelMountY: -0.24
+  driverNeckOffset: {x: -0.08, y: 0.44}
+  headRadius: 0.27
+  maxWheelMotorSpeed: 1420
+  wheelAcceleration: 4200
+  maxMotorTorque: 420
+  suspensionFrequency: 7.4
+  suspensionDampingRatio: 0.55
+  suspensionAngle: 90
+  airPitchTorque: 19
+  groundedWheelieTorque: 1
+  maxAngularSpeed: 300
+  maxUpwardVelocity: 10.2
+  headAngleLimit: 24
+  headWobbleFrequency: 3.6
+  headWobbleDampingRatio: 0.9
+  countersVehicles:
+  - {fileID: 11400000, guid: db3e39948dc6aa748842341e1408ec81, type: 2}
+  - {fileID: 11400000, guid: 7d2202896ec37d34685ae53f2b9654c3, type: 2}
+  counteredByVehicles:
+  - {fileID: 11400000, guid: e60de1cf91cb5c7429a22644e283d2be, type: 2}

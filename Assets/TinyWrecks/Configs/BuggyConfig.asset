@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a4dd5c3b30eacd409e322fda21a545b, type: 3}
+  m_Name: BuggyConfig
+  m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
+  vehicleName: Dune Buggy
+  visualStyle: 0
+  chassisMass: 4.2
+  chassisLinearDamping: 0.18
+  chassisAngularDamping: 1.6
+  centerOfMassOffset: {x: 0, y: -0.26}
+  wheelMass: 0.85
+  wheelRadius: 0.44
+  headMass: 0.22
+  chassisSize: {x: 1.9, y: 0.58}
+  wheelBaseHalfWidth: 0.72
+  wheelMountY: -0.38
+  driverNeckOffset: {x: -0.12, y: 0.52}
+  headRadius: 0.28
+  maxWheelMotorSpeed: 1080
+  wheelAcceleration: 3200
+  maxMotorTorque: 390
+  suspensionFrequency: 5.8
+  suspensionDampingRatio: 0.46
+  suspensionAngle: 90
+  airPitchTorque: 22
+  groundedWheelieTorque: 1.3
+  maxAngularSpeed: 310
+  maxUpwardVelocity: 10.5
+  headAngleLimit: 26
+  headWobbleFrequency: 3.4
+  headWobbleDampingRatio: 0.88
+  countersVehicles:
+  - {fileID: 11400000, guid: e60de1cf91cb5c7429a22644e283d2be, type: 2}
+  counteredByVehicles:
+  - {fileID: 11400000, guid: db3e39948dc6aa748842341e1408ec81, type: 2}
+  - {fileID: 11400000, guid: 7d2202896ec37d34685ae53f2b9654c3, type: 2}

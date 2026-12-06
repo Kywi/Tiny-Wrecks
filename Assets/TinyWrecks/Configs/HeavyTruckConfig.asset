@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a4dd5c3b30eacd409e322fda21a545b, type: 3}
+  m_Name: HeavyTruckConfig
+  m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
+  vehicleName: Heavy Rig
+  visualStyle: 3
+  chassisMass: 7.8
+  chassisLinearDamping: 0.2
+  chassisAngularDamping: 1.8
+  centerOfMassOffset: {x: 0, y: -0.34}
+  wheelMass: 1.45
+  wheelRadius: 0.5
+  headMass: 0.25
+  chassisSize: {x: 2.55, y: 0.84}
+  wheelBaseHalfWidth: 0.96
+  wheelMountY: -0.44
+  driverNeckOffset: {x: 0.36, y: 0.68}
+  headRadius: 0.28
+  maxWheelMotorSpeed: 840
+  wheelAcceleration: 2200
+  maxMotorTorque: 740
+  suspensionFrequency: 4.8
+  suspensionDampingRatio: 0.52
+  suspensionAngle: 90
+  airPitchTorque: 30
+  groundedWheelieTorque: 1.2
+  maxAngularSpeed: 240
+  maxUpwardVelocity: 9.6
+  headAngleLimit: 26
+  headWobbleFrequency: 3
+  headWobbleDampingRatio: 0.9
+  countersVehicles:
+  - {fileID: 11400000, guid: 20c0e95e746960b418fdcab4b1af1325, type: 2}
+  counteredByVehicles:
+  - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}
