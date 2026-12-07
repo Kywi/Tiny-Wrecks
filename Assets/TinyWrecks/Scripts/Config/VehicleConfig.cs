@@ -8,7 +8,10 @@ namespace TinyWrecks.Config
         MonsterTruck = 1,
         Formula = 2,
         HeavyTruck = 3,
-        StuntBike = 4
+        StuntBike = 4,
+        Forklift = 5,
+        SchoolBus = 6,
+        ArmoredApc = 7
     }
 
     /// <summary>
@@ -110,6 +113,31 @@ namespace TinyWrecks.Config
 
         [Tooltip("Vehicles that counter this car (AI plays extra cunning, evasive, and baity against them).")]
         public VehicleConfig[] counteredByVehicles;
+
+        [Header("Pixel Art Visuals & Specialty Colliders")]
+        [Tooltip("Team-tinted hull layer (pixel art at 32 PPU, facing +X).")]
+        public Sprite bodyPaintSprite;
+
+        [Tooltip("Untinted outline/window/chrome detail layer matching bodyPaintSprite.")]
+        public Sprite bodyDetailSprite;
+
+        [Tooltip("Optional untinted detail sprite shown once front wedge/fork is severed.")]
+        public Sprite brokenBodyDetailSprite;
+
+        [Tooltip("Pixel art wheel sprite for this vehicle (falls back to prefab sprite if null).")]
+        public Sprite wheelSprite;
+
+        [Tooltip("Pixel art sprite for the detached front wedge projectile when sliced off.")]
+        public Sprite severedWedgeSprite;
+
+        [Tooltip("Local visual offset relative to chassis center when facing +X.")]
+        public Vector2 bodyVisualOffset = Vector2.zero;
+
+        [Tooltip("If true, enables an asymmetric front polygon collider (e.g., Forklift wedge).")]
+        public bool hasFrontWedgeCollider;
+
+        [Tooltip("Polygon vertices relative to Chassis when facing +X.")]
+        public Vector2[] frontWedgePoints;
 
         /// <summary>
         /// Returns +1 if this vehicle counters opponent, -1 if opponent counters this vehicle, or 0 if neutral.

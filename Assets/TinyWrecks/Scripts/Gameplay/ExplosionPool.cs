@@ -9,7 +9,9 @@ namespace TinyWrecks.Gameplay
     public class ExplosionPool : MonoBehaviour
     {
         [SerializeField] private ParticleSystem burstParticles;
+        [SerializeField] private ParticleSystem debrisParticles;
         [SerializeField] private int burstCount = 34;
+        [SerializeField] private int debrisCount = 16;
 
         private void Awake()
         {
@@ -17,17 +19,27 @@ namespace TinyWrecks.Gameplay
             {
                 CreateRuntimeParticleSystem();
             }
+
+            if (debrisParticles == null)
+            {
+                CreateDebrisParticleSystem();
+            }
         }
 
         public void PlayExplosion(Vector2 worldPos)
         {
-            if (burstParticles == null)
+            Vector3 pos = new Vector3(worldPos.x, worldPos.y, -0.2f);
+            if (burstParticles != null)
             {
-                return;
+                burstParticles.transform.position = pos;
+                burstParticles.Emit(burstCount);
             }
 
-            burstParticles.transform.position = new Vector3(worldPos.x, worldPos.y, -0.2f);
-            burstParticles.Emit(burstCount);
+            if (debrisParticles != null)
+            {
+                debrisParticles.transform.position = pos;
+                debrisParticles.Emit(debrisCount);
+            }
         }
 
         private void CreateRuntimeParticleSystem()
@@ -76,6 +88,47 @@ namespace TinyWrecks.Gameplay
             }
 
             renderer.sortingOrder = 20;
+        }
+
+        private void CreateDebrisParticleSystem()
+        {
+            GameObject go = new GameObject("KO_DebrisParticles");
+            go.transform.SetParent(transform, false);
+            debrisParticles = go.AddComponent<ParticleSystem>();
+            debrisParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            ParticleSystem.MainModule main = debrisParticles.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.duration = 1.0f;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.90f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(5.5f, 14f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.16f, 0.34f);
+            main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.gravityModifier = 2.2f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.useUnscaledTime = true;
+            main.startColor = new ParticleSystem.MinMaxGradient(Palette.ArenaTrim, Palette.TireRubber);
+
+            ParticleSystem.EmissionModule emission = debrisParticles.emission;
+            emission.enabled = false;
+
+            ParticleSystem.ShapeModule shape = debrisParticles.shape;
+            shape.shapeType = ParticleSystemShapeType.Circle;
+            shape.radius = 0.3f;
+
+            ParticleSystem.RotationOverLifetimeModule rot = debrisParticles.rotationOverLifetime;
+            rot.enabled = true;
+            rot.z = new ParticleSystem.MinMaxCurve(-8f, 8f);
+
+            ParticleSystemRenderer renderer = debrisParticles.GetComponent<ParticleSystemRenderer>();
+            Shader shader = Shader.Find("Sprites/Default");
+            if (shader != null)
+            {
+                renderer.sharedMaterial = new Material(shader);
+            }
+
+            renderer.sortingOrder = 19;
         }
     }
 }
