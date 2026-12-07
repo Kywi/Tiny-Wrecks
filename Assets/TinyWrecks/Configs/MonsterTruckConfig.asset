@@ -32,9 +32,9 @@ MonoBehaviour:
   suspensionFrequency: 5
   suspensionDampingRatio: 0.44
   suspensionAngle: 90
-  airPitchTorque: 26
+  airPitchTorque: 84
   groundedWheelieTorque: 1.6
-  maxAngularSpeed: 280
+  maxAngularSpeed: 250
   maxUpwardVelocity: 10.2
   headAngleLimit: 28
   headWobbleFrequency: 3.2
@@ -42,5 +42,15 @@ MonoBehaviour:
   countersVehicles:
   - {fileID: 11400000, guid: 20c0e95e746960b418fdcab4b1af1325, type: 2}
   - {fileID: 11400000, guid: e60de1cf91cb5c7429a22644e283d2be, type: 2}
+  - {fileID: 11400000, guid: 3fbb31fbca38c484d9f4a95403b9fcaa, type: 2}
   counteredByVehicles:
   - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}
+  - {fileID: 11400000, guid: 938ca53b8ee780d4987dc7ce084effe1, type: 2}
+  bodyPaintSprite: {fileID: 21300000, guid: 66454559a3e052a438128ded52d8bcba, type: 3}
+  bodyDetailSprite: {fileID: 21300000, guid: 65ff745c92f1a9843ad0a34a88d41e39, type: 3}
+  brokenBodyDetailSprite: {fileID: 0}
+  wheelSprite: {fileID: 21300000, guid: 9565a69ee6b8fad4288b9c9d5c8c77c8, type: 3}
+  severedWedgeSprite: {fileID: 0}
+  bodyVisualOffset: {x: 0, y: 0.14}
+  hasFrontWedgeCollider: 0
+  frontWedgePoints: []

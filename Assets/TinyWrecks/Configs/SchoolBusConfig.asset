@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a4dd5c3b30eacd409e322fda21a545b, type: 3}
+  m_Name: SchoolBusConfig
+  m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
+  vehicleName: Battle Bus
+  visualStyle: 6
+  chassisMass: 8.4
+  chassisLinearDamping: 0.18
+  chassisAngularDamping: 1.9
+  centerOfMassOffset: {x: 0, y: -0.36}
+  wheelMass: 1.45
+  wheelRadius: 0.46
+  headMass: 0.25
+  chassisSize: {x: 3.15, y: 0.86}
+  wheelBaseHalfWidth: 1.15
+  wheelMountY: -0.46
+  driverNeckOffset: {x: 0.62, y: 0.68}
+  headRadius: 0.28
+  maxWheelMotorSpeed: 890
+  wheelAcceleration: 2400
+  maxMotorTorque: 820
+  suspensionFrequency: 4.6
+  suspensionDampingRatio: 0.5
+  suspensionAngle: 90
+  airPitchTorque: 70
+  groundedWheelieTorque: 1
+  maxAngularSpeed: 120
+  maxUpwardVelocity: 9.4
+  headAngleLimit: 25
+  headWobbleFrequency: 3
+  headWobbleDampingRatio: 0.9
+  countersVehicles:
+  - {fileID: 11400000, guid: db3e39948dc6aa748842341e1408ec81, type: 2}
+  - {fileID: 11400000, guid: 3fbb31fbca38c484d9f4a95403b9fcaa, type: 2}
+  - {fileID: 11400000, guid: 20c0e95e746960b418fdcab4b1af1325, type: 2}
+  counteredByVehicles:
+  - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}
+  - {fileID: 11400000, guid: 5d2c661a2e017c547ae37d85290d438d, type: 2}
+  bodyPaintSprite: {fileID: 21300000, guid: 3b7e0671d277c254d81bac226a71fb99, type: 3}
+  bodyDetailSprite: {fileID: 21300000, guid: 93fa7770b518aa54eb6209fe2bce32d3, type: 3}
+  brokenBodyDetailSprite: {fileID: 0}
+  wheelSprite: {fileID: 21300000, guid: 31fe748232604a04c8e4b77c524049c7, type: 3}
+  severedWedgeSprite: {fileID: 0}
+  bodyVisualOffset: {x: 0, y: 0.12}
+  hasFrontWedgeCollider: 0
+  frontWedgePoints: []
