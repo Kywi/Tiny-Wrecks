@@ -57,6 +57,11 @@ namespace TinyWrecks.Vehicles
         private float _peelDustTimer;
         private float _scrapeSparkTimer;
         private float _airborneTimer;
+        private float _scaleMultiplier = 1f;
+        private float _motorMultiplier = 1f;
+        private float _wheelieSnapTimer;
+        private float _lastDriveSign;
+        private float _lastDriveTime;
         private GameObject _severedWedgeInstance;
         private Coroutine _flashRoutine;
 
@@ -82,19 +87,40 @@ namespace TinyWrecks.Vehicles
         public float ChassisAngularVelocity => chassisRb != null ? chassisRb.angularVelocity : 0f;
         public float NormalizedEngineLoad => IsDead || config == null
             ? 0f
-            : Mathf.Clamp01(Mathf.Abs(_currentMotorSpeed) / Mathf.Max(1f, config.maxWheelMotorSpeed));
+            : Mathf.Clamp01(Mathf.Abs(_currentMotorSpeed) / Mathf.Max(1f, config.maxWheelMotorSpeed * _motorMultiplier));
         public bool HasThrottle => !IsDead && Mathf.Abs(_currentInput.Axis) > 0.05f;
+        public float ScaleMultiplier => _scaleMultiplier;
         public float CurrentTotalMass => config == null
-            ? 6.0f
-            : config.chassisMass + config.headMass +
-              (IsRearWheelAttached ? config.wheelMass : 0f) +
-              (IsFrontWheelAttached ? config.wheelMass : 0f);
+            ? 6.0f * _scaleMultiplier * _scaleMultiplier
+            : (config.chassisMass + config.headMass +
+               (IsRearWheelAttached ? config.wheelMass : 0f) +
+               (IsFrontWheelAttached ? config.wheelMass : 0f)) * (_scaleMultiplier * _scaleMultiplier);
 
-        public void Initialize(int playerIndex, int facingDirection, VehicleConfig overrideConfig = null)
+        public void Initialize(
+            int playerIndex,
+            int facingDirection,
+            VehicleConfig overrideConfig = null,
+            float scaleMultiplier = 1f,
+            float motorMultiplier = 1f)
         {
             PlayerIndex = playerIndex;
             FacingDirection = facingDirection >= 0 ? 1 : -1;
+            _scaleMultiplier = Mathf.Clamp(scaleMultiplier, 0.5f, 2.2f);
+            _motorMultiplier = Mathf.Clamp(motorMultiplier, 0.5f, 2.2f);
+            _wheelieSnapTimer = 0f;
+            _lastDriveSign = 0f;
+            _lastDriveTime = -10f;
             IsDead = false;
+
+            if (frontWheelRb != null && !frontWheelRb.gameObject.activeSelf)
+            {
+                frontWheelRb.gameObject.SetActive(true);
+            }
+
+            if (rearWheelRb != null && !rearWheelRb.gameObject.activeSelf)
+            {
+                rearWheelRb.gameObject.SetActive(true);
+            }
 
             if (_severedWedgeInstance != null)
             {
@@ -184,6 +210,31 @@ namespace TinyWrecks.Vehicles
 
             ArenaVfxManager.Instance?.EmitSparks(hitPoint, impactSpeed >= 8.5f ? 11 : 5);
             ArcadeAudioManager.Instance?.PlayImpact(Mathf.InverseLerp(3.2f, 14f, impactSpeed));
+        }
+
+        public void ApplyOneWheelMutator()
+        {
+            if (IsDead || !IsFrontWheelAttached)
+            {
+                return;
+            }
+
+            IsFrontWheelAttached = false;
+            if (frontWheelJoint != null)
+            {
+                frontWheelJoint.useMotor = false;
+                frontWheelJoint.enabled = false;
+            }
+
+            if (frontStrutVisual != null)
+            {
+                frontStrutVisual.gameObject.SetActive(false);
+            }
+
+            if (frontWheelRb != null)
+            {
+                frontWheelRb.gameObject.SetActive(false);
+            }
         }
 
         public bool TrySeverWheel(Rigidbody2D wheelRb, Vector2 launchDir, float launchImpulse, float spinDegPerSec)
@@ -439,11 +490,30 @@ namespace TinyWrecks.Vehicles
 
             float axis = _currentInput.Axis;
 
+            if (_wheelieSnapTimer > 0f)
+            {
+                _wheelieSnapTimer = Mathf.Max(0f, _wheelieSnapTimer - Time.fixedDeltaTime);
+            }
+
+            if (Mathf.Abs(axis) > 0.05f)
+            {
+                float driveSign = Mathf.Sign(axis);
+                bool rapidReversal = _lastDriveSign != 0f && driveSign != _lastDriveSign && (Time.time - _lastDriveTime) < 0.40f;
+                bool opposingMomentum = chassisRb.linearVelocity.x * axis < -0.65f;
+                if (rapidReversal || opposingMomentum)
+                {
+                    _wheelieSnapTimer = 0.34f;
+                }
+
+                _lastDriveSign = driveSign;
+                _lastDriveTime = Time.time;
+            }
+
             // 1. Progressive wheel drive motor
             if (Mathf.Abs(axis) > 0.01f)
             {
-                float targetSpeed = axis * wheelMotorSign * config.maxWheelMotorSpeed;
-                float accel = config.wheelAcceleration > 0f ? config.wheelAcceleration : 3200f;
+                float targetSpeed = axis * wheelMotorSign * config.maxWheelMotorSpeed * _motorMultiplier;
+                float accel = (config.wheelAcceleration > 0f ? config.wheelAcceleration : 3200f) * _motorMultiplier;
                 _currentMotorSpeed = Mathf.MoveTowards(_currentMotorSpeed, targetSpeed, accel * Time.fixedDeltaTime);
                 SetWheelMotors(_currentMotorSpeed, true);
             }
@@ -495,7 +565,7 @@ namespace TinyWrecks.Vehicles
                 }
                 else if (belowMaxSpin)
                 {
-                    float torque = !trueAirborne ? config.groundedWheelieTorque : GetEffectiveAirPitchTorque(axis);
+                    float torque = !trueAirborne ? GetGroundedWheelieTorque(axis) : GetEffectiveAirPitchTorque(axis);
                     chassisRb.AddTorque(axis * torque, ForceMode2D.Force);
                 }
             }
@@ -512,12 +582,39 @@ namespace TinyWrecks.Vehicles
             UpdateSuspensionStruts();
         }
 
+        private float GetGroundedWheelieTorque(float axis)
+        {
+            if (chassisRb == null || config == null || Mathf.Abs(axis) < 0.01f)
+            {
+                return 0f;
+            }
+
+            float currentAngle = Mathf.DeltaAngle(0f, chassisRb.rotation);
+            float signedLeadTilt = currentAngle * Mathf.Sign(axis);
+            float angleEnvelope = Mathf.Clamp01((42f - signedLeadTilt) / 14f);
+
+            float forkliftForwardPenalty = 1f;
+            if (config.visualStyle == VehicleVisualStyle.Forklift &&
+                IsFrontWedgeAttached &&
+                axis * FacingDirection > 0f)
+            {
+                forkliftForwardPenalty = 0.15f;
+            }
+
+            float snapMult = _wheelieSnapTimer > 0f ? 2.50f : 0.42f;
+            float scaleTorque = _scaleMultiplier * _scaleMultiplier * _scaleMultiplier;
+            float gravScale = Mathf.Clamp(Mathf.Abs(Physics2D.gravity.y) / 12.5f, 0.45f, 1.15f);
+            return config.groundedWheelieTorque * snapMult * angleEnvelope * forkliftForwardPenalty * scaleTorque * gravScale;
+        }
+
         private float GetEffectiveAirPitchTorque(float axis)
         {
             const float referenceMass = 6.0f;
-            float massRatio = referenceMass / Mathf.Max(2.5f, CurrentTotalMass);
+            float unscaledMass = config.chassisMass + config.headMass + 2f * config.wheelMass;
+            float massRatio = referenceMass / Mathf.Max(2.5f, unscaledMass);
             float massScale = Mathf.Clamp(Mathf.Pow(massRatio, 0.55f), 0.45f, 1.35f);
-            float torque = config.airPitchTorque * massScale;
+            float scaleTorque = _scaleMultiplier * _scaleMultiplier * _scaleMultiplier;
+            float torque = config.airPitchTorque * massScale * scaleTorque;
 
             if (chassisRb != null &&
                 Mathf.Abs(chassisRb.angularVelocity) > 25f &&
@@ -588,7 +685,8 @@ namespace TinyWrecks.Vehicles
         private void SetWheelMotors(float motorSpeed, bool enabled)
         {
             bool singleWheelLeft = IsRearWheelAttached ^ IsFrontWheelAttached;
-            float motorTorque = singleWheelLeft ? config.maxMotorTorque * 1.45f : config.maxMotorTorque;
+            float baseTorque = singleWheelLeft ? config.maxMotorTorque * 1.45f : config.maxMotorTorque;
+            float motorTorque = baseTorque * (_scaleMultiplier * _scaleMultiplier) * _motorMultiplier;
 
             if (rearWheelJoint != null && IsRearWheelAttached && rearWheelJoint.enabled)
             {
@@ -621,24 +719,26 @@ namespace TinyWrecks.Vehicles
         {
             // Keep all physics scales positive (1,1,1) so 2D joints never invert.
             transform.localScale = Vector3.one;
+            float s = Mathf.Max(0.5f, _scaleMultiplier);
+            float massScale = s * s;
 
             if (chassisRb != null)
             {
                 chassisRb.transform.localPosition = Vector3.zero;
                 chassisRb.transform.localRotation = Quaternion.identity;
                 chassisRb.transform.localScale = Vector3.one;
-                chassisRb.mass = config.chassisMass;
+                chassisRb.mass = config.chassisMass * massScale;
                 chassisRb.linearDamping = config.chassisLinearDamping;
                 chassisRb.angularDamping = config.chassisAngularDamping;
-                chassisRb.centerOfMass = new Vector2(FacingDirection * config.centerOfMassOffset.x, config.centerOfMassOffset.y);
+                chassisRb.centerOfMass = new Vector2(FacingDirection * config.centerOfMassOffset.x, config.centerOfMassOffset.y) * s;
             }
 
             if (chassisCollider != null)
             {
                 chassisCollider.edgeRadius = 0.04f;
                 chassisCollider.size = new Vector2(
-                    Mathf.Max(0.2f, config.chassisSize.x - 0.08f),
-                    Mathf.Max(0.2f, config.chassisSize.y - 0.08f));
+                    Mathf.Max(0.2f, config.chassisSize.x * s - 0.08f),
+                    Mathf.Max(0.2f, config.chassisSize.y * s - 0.08f));
             }
 
             if (frontWedgeCollider != null)
@@ -648,7 +748,7 @@ namespace TinyWrecks.Vehicles
                     Vector2[] pts = new Vector2[config.frontWedgePoints.Length];
                     for (int i = 0; i < config.frontWedgePoints.Length; i++)
                     {
-                        Vector2 p = config.frontWedgePoints[i];
+                        Vector2 p = config.frontWedgePoints[i] * s;
                         pts[i] = new Vector2(FacingDirection * p.x, p.y);
                     }
 
@@ -668,15 +768,15 @@ namespace TinyWrecks.Vehicles
                 if (hasPixelSprite)
                 {
                     bodyVisual.localPosition = new Vector3(
-                        FacingDirection * config.bodyVisualOffset.x,
-                        config.bodyVisualOffset.y,
+                        FacingDirection * config.bodyVisualOffset.x * s,
+                        config.bodyVisualOffset.y * s,
                         0f);
-                    bodyVisual.localScale = Vector3.one;
+                    bodyVisual.localScale = new Vector3(s, s, 1f);
                 }
                 else
                 {
                     bodyVisual.localPosition = Vector3.zero;
-                    bodyVisual.localScale = new Vector3(config.chassisSize.x, config.chassisSize.y, 1f);
+                    bodyVisual.localScale = new Vector3(config.chassisSize.x * s, config.chassisSize.y * s, 1f);
                 }
             }
 
@@ -711,23 +811,23 @@ namespace TinyWrecks.Vehicles
                 frontWheelRenderer.sprite = config.wheelSprite;
             }
 
-            float wheelVisScale = config.wheelRadius / 0.44f;
+            float wheelVisScale = (config.wheelRadius * s) / 0.44f;
             if (config.wheelSprite != null)
             {
                 float spriteRadius = Mathf.Max(0.05f, config.wheelSprite.bounds.extents.x);
-                wheelVisScale = config.wheelRadius / spriteRadius;
+                wheelVisScale = (config.wheelRadius * s) / spriteRadius;
             }
 
             if (rearWheelRb != null)
             {
-                rearWheelRb.transform.localPosition = new Vector3(-FacingDirection * config.wheelBaseHalfWidth, config.wheelMountY, 0f);
+                rearWheelRb.transform.localPosition = new Vector3(-FacingDirection * config.wheelBaseHalfWidth * s, config.wheelMountY * s, 0f);
                 rearWheelRb.transform.localRotation = Quaternion.identity;
                 rearWheelRb.transform.localScale = Vector3.one;
-                rearWheelRb.mass = config.wheelMass;
+                rearWheelRb.mass = config.wheelMass * massScale;
                 CircleCollider2D rearCol = rearWheelRb.GetComponent<CircleCollider2D>();
                 if (rearCol != null)
                 {
-                    rearCol.radius = config.wheelRadius;
+                    rearCol.radius = config.wheelRadius * s;
                 }
 
                 if (rearWheelVisual != null)
@@ -738,14 +838,14 @@ namespace TinyWrecks.Vehicles
 
             if (frontWheelRb != null)
             {
-                frontWheelRb.transform.localPosition = new Vector3(FacingDirection * config.wheelBaseHalfWidth, config.wheelMountY, 0f);
+                frontWheelRb.transform.localPosition = new Vector3(FacingDirection * config.wheelBaseHalfWidth * s, config.wheelMountY * s, 0f);
                 frontWheelRb.transform.localRotation = Quaternion.identity;
                 frontWheelRb.transform.localScale = Vector3.one;
-                frontWheelRb.mass = config.wheelMass;
+                frontWheelRb.mass = config.wheelMass * massScale;
                 CircleCollider2D frontCol = frontWheelRb.GetComponent<CircleCollider2D>();
                 if (frontCol != null)
                 {
-                    frontCol.radius = config.wheelRadius;
+                    frontCol.radius = config.wheelRadius * s;
                 }
 
                 if (frontWheelVisual != null)
@@ -757,28 +857,34 @@ namespace TinyWrecks.Vehicles
             if (headRb != null)
             {
                 headRb.transform.localPosition = new Vector3(
-                    FacingDirection * config.driverNeckOffset.x,
-                    config.driverNeckOffset.y,
+                    FacingDirection * config.driverNeckOffset.x * s,
+                    config.driverNeckOffset.y * s,
                     0f);
                 headRb.transform.localRotation = Quaternion.identity;
                 headRb.transform.localScale = Vector3.one;
-                headRb.mass = config.headMass;
+                headRb.mass = config.headMass * massScale;
                 headRb.linearDamping = 0.25f;
                 headRb.angularDamping = 6.0f;
                 headRb.gravityScale = 0.35f;
                 CircleCollider2D headCol = headRb.GetComponent<CircleCollider2D>();
                 if (headCol != null)
                 {
-                    headCol.radius = config.headRadius;
+                    headCol.radius = config.headRadius * s;
                 }
+            }
+
+            if (helmetRenderer != null && headRb != null && helmetRenderer.transform != headRb.transform)
+            {
+                helmetRenderer.transform.localScale = new Vector3(s, s, 1f);
             }
 
             if (driverTorsoVisual != null)
             {
                 driverTorsoVisual.localPosition = new Vector3(
-                    FacingDirection * config.driverNeckOffset.x,
-                    config.chassisSize.y * 0.42f,
+                    FacingDirection * config.driverNeckOffset.x * s,
+                    config.chassisSize.y * 0.42f * s,
                     0f);
+                driverTorsoVisual.localScale = new Vector3(0.65f * s, 0.75f * s, 1f);
             }
 
             ApplySilhouetteAccents();
@@ -944,6 +1050,7 @@ namespace TinyWrecks.Vehicles
 
         private void ApplyJointSetup()
         {
+            float s = Mathf.Max(0.5f, _scaleMultiplier);
             JointSuspension2D suspension = new JointSuspension2D
             {
                 frequency = config.suspensionFrequency,
@@ -956,7 +1063,7 @@ namespace TinyWrecks.Vehicles
                 rearWheelJoint.enabled = true;
                 rearWheelJoint.connectedBody = rearWheelRb;
                 rearWheelJoint.autoConfigureConnectedAnchor = false;
-                rearWheelJoint.anchor = new Vector2(-FacingDirection * config.wheelBaseHalfWidth, config.wheelMountY);
+                rearWheelJoint.anchor = new Vector2(-FacingDirection * config.wheelBaseHalfWidth * s, config.wheelMountY * s);
                 rearWheelJoint.connectedAnchor = Vector2.zero;
                 rearWheelJoint.suspension = suspension;
                 rearWheelJoint.enableCollision = false;
@@ -968,7 +1075,7 @@ namespace TinyWrecks.Vehicles
                 frontWheelJoint.enabled = true;
                 frontWheelJoint.connectedBody = frontWheelRb;
                 frontWheelJoint.autoConfigureConnectedAnchor = false;
-                frontWheelJoint.anchor = new Vector2(FacingDirection * config.wheelBaseHalfWidth, config.wheelMountY);
+                frontWheelJoint.anchor = new Vector2(FacingDirection * config.wheelBaseHalfWidth * s, config.wheelMountY * s);
                 frontWheelJoint.connectedAnchor = Vector2.zero;
                 frontWheelJoint.suspension = suspension;
                 frontWheelJoint.enableCollision = false;
@@ -980,10 +1087,10 @@ namespace TinyWrecks.Vehicles
                 headJoint.enabled = true;
                 headJoint.connectedBody = chassisRb;
                 headJoint.autoConfigureConnectedAnchor = false;
-                headJoint.anchor = new Vector2(0f, -config.headRadius * 0.65f);
+                headJoint.anchor = new Vector2(0f, -config.headRadius * 0.65f * s);
                 headJoint.connectedAnchor = new Vector2(
-                    FacingDirection * config.driverNeckOffset.x,
-                    config.driverNeckOffset.y - config.headRadius * 0.65f);
+                    FacingDirection * config.driverNeckOffset.x * s,
+                    (config.driverNeckOffset.y - config.headRadius * 0.65f) * s);
                 headJoint.useLimits = true;
                 headJoint.limits = new JointAngleLimits2D
                 {

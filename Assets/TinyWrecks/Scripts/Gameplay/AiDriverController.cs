@@ -20,13 +20,15 @@ namespace TinyWrecks.Gameplay
             RampAmbush = 2,
             WallVault = 3,
             CounterBackstep = 4,
-            FullStrike = 5
+            FullStrike = 5,
+            WheelieStrike = 6
         }
 
         private AiTactic _tactic = AiTactic.StalkWait;
         private float _tacticTimer;
         private float _tacticDuration;
         private float _stuckTimer;
+        private float _wheelieCooldown;
         private bool _wantInstantCounter;
         private float _vaultSpinDir = 1f;
         private float _wallTargetDir = 1f;
@@ -34,6 +36,7 @@ namespace TinyWrecks.Gameplay
 
         public string CurrentTacticName => _tactic.ToString();
         public int CurrentMatchupScore { get; private set; }
+        public bool IsExecutingWheelie => _tactic == AiTactic.WheelieStrike;
 
         public void ResetState()
         {
@@ -41,11 +44,72 @@ namespace TinyWrecks.Gameplay
             _tacticTimer = 0f;
             _tacticDuration = 0f;
             _stuckTimer = 0f;
+            _wheelieCooldown = 0f;
             _wantInstantCounter = false;
             _vaultSpinDir = 1f;
             _wallTargetDir = 1f;
             _heldAxis = 0f;
             CurrentMatchupScore = 0;
+        }
+
+        public static bool CanUseWheelieStrike(VehicleController self, float dirToOpp)
+        {
+            if (self == null || self.Config == null || !self.IsRearWheelAttached || !self.IsFrontWheelAttached)
+            {
+                return false;
+            }
+
+            VehicleVisualStyle style = self.Config.visualStyle;
+            if (style == VehicleVisualStyle.Formula || style == VehicleVisualStyle.SchoolBus)
+            {
+                return false;
+            }
+
+            if (style == VehicleVisualStyle.Forklift &&
+                self.IsFrontWedgeAttached &&
+                dirToOpp * self.FacingDirection > 0f)
+            {
+                // Forward scoop fights with low forks; rear attacks still lift rear wheel
+                return false;
+            }
+
+            return true;
+        }
+
+        private static float GetWheelieStrikeChance(VehicleController self, float dirToOpp, bool isLowGravity)
+        {
+            if (self == null || self.Config == null)
+            {
+                return 0f;
+            }
+
+            bool oppBehind = dirToOpp * self.FacingDirection < 0f;
+            float baseChance;
+            switch (self.Config.visualStyle)
+            {
+                case VehicleVisualStyle.StuntBike:
+                case VehicleVisualStyle.MonsterTruck:
+                case VehicleVisualStyle.Buggy:
+                    baseChance = 0.78f;
+                    break;
+                case VehicleVisualStyle.HeavyTruck:
+                case VehicleVisualStyle.Dozer:
+                    baseChance = 0.62f;
+                    break;
+                case VehicleVisualStyle.ArmoredApc:
+                    baseChance = oppBehind ? 0.68f : 0.42f;
+                    break;
+                default:
+                    baseChance = 0.68f;
+                    break;
+            }
+
+            if (oppBehind && self.Config.visualStyle != VehicleVisualStyle.StuntBike)
+            {
+                baseChance = Mathf.Max(baseChance, 0.68f);
+            }
+
+            return Mathf.Clamp(baseChance + (isLowGravity ? 0.15f : 0f), 0f, 0.95f);
         }
 
         public PlayerInputFrame ComputeInput(
@@ -78,33 +142,49 @@ namespace TinyWrecks.Gameplay
             float dx = oppPos.x - pos.x;
             float absDx = Mathf.Abs(dx);
             float dirToOpp = dx >= 0f ? 1f : -1f;
+            float gravityMag = Mathf.Abs(Physics2D.gravity.y);
+            bool isLowGravity = gravityMag < 8.5f;
+            bool isBoss = self.ScaleMultiplier > 1.15f;
+            bool closedArena = arena != null && !arena.HasOpenDropEdges;
 
-            // Priority 1: Airborne Control (Wall-Vault Flip / Formula Wedge / Stomp Aim / Self-Righting)
+            _wheelieCooldown = Mathf.Max(0f, _wheelieCooldown - dt);
+
+            // Priority 1: Gravity-Aware Airborne Control (Wall-Vault Flip / Formula Wedge / Dunk or Uppercut / Self-Righting)
             if (!selfGrounded)
             {
-                if (_tactic == AiTactic.WallVault && pos.y > -0.6f && vel.y > -1.2f && Mathf.Abs(angle) < 135f)
+                float vaultMinVy = isLowGravity ? -2.2f : -1.2f;
+                if (_tactic == AiTactic.WallVault && pos.y > -0.8f && vel.y > vaultMinVy && Mathf.Abs(angle) < 145f)
                 {
                     return BuildFrame(_vaultSpinDir);
                 }
 
                 bool formulaWedge = self.Config != null &&
-                                    self.Config.visualStyle == VehicleVisualStyle.Formula &&
-                                    CurrentMatchupScore > 0;
+                                    self.Config.visualStyle == VehicleVisualStyle.Formula;
 
                 float targetAngle = 0f;
-                if (!formulaWedge && hasOpp && pos.y > oppPos.y + 1.0f && absDx < 2.3f && vel.y < 0.8f)
+                if (!formulaWedge && hasOpp)
                 {
-                    // Tilt slightly toward opponent to stomp wheels onto their helmet
-                    targetAngle = dx > 0f ? -14f : 14f;
+                    if (pos.y > oppPos.y + 0.55f && absDx < 3.6f && vel.y < 1.5f)
+                    {
+                        // Aerial stomp: tilt attacking wheel down onto opponent helmet
+                        targetAngle = dirToOpp * -28f;
+                    }
+                    else if (absDx < (isLowGravity ? 5.8f : 4.2f) && CanUseWheelieStrike(self, dirToOpp))
+                    {
+                        // Aerial uppercut: raise leading/attacking wheel toward opponent
+                        targetAngle = dirToOpp * 28f;
+                    }
                 }
 
-                float predictedError = Mathf.DeltaAngle(targetAngle, angle) + self.ChassisAngularVelocity * 0.17f;
-                if (predictedError > 10f)
+                float lookahead = isLowGravity ? 0.24f : 0.16f;
+                float deadzone = isLowGravity ? 7f : 9f;
+                float predictedError = Mathf.DeltaAngle(targetAngle, angle) + self.ChassisAngularVelocity * lookahead;
+                if (predictedError > deadzone)
                 {
                     return BuildFrame(-1f);
                 }
 
-                if (predictedError < -10f)
+                if (predictedError < -deadzone)
                 {
                     return BuildFrame(1f);
                 }
@@ -118,34 +198,82 @@ namespace TinyWrecks.Gameplay
                 return BuildFrame(angle > 0f ? -1f : 1f);
             }
 
-            // Priority 3: Open-Edge Cliff Survival & Sumo Kill Punish
+            // Priority 3: Predictive Open-Edge Cliff Survival & Sumo/Bulldozer Kill Push
             if (arena != null && arena.HasOpenDropEdges)
             {
-                float safeHalf = arena.SafePlatformHalfWidth;
-                if (pos.x > safeHalf - 1.45f && vel.x > 1.0f)
+                float emergencyAxis = ApplyOpenEdgeSafetyFilter(0f, self, arena, pos, vel, gravityMag);
+                if (Mathf.Abs(emergencyAxis) > 0.1f)
                 {
-                    return BuildFrame(-1f);
+                    return BuildFrame(emergencyAxis);
                 }
 
-                if (pos.x < -safeHalf + 1.45f && vel.x < -1.0f)
+                bool pushWindow = hasOpp &&
+                    (oppGrounded || oppPos.y <= pos.y + 0.85f) &&
+                    ((Mathf.Abs(oppPos.x) > Mathf.Abs(pos.x) + 0.6f && Mathf.Abs(oppPos.x) > 3.0f) ||
+                     (isBoss && Mathf.Abs(oppVel.x) < 1.2f));
+                if (pushWindow)
                 {
-                    return BuildFrame(1f);
-                }
-
-                if (hasOpp &&
-                    Mathf.Abs(oppPos.x) > Mathf.Abs(pos.x) + 0.9f &&
-                    Mathf.Abs(oppPos.x) > 3.6f &&
-                    (oppGrounded || oppPos.y <= pos.y + 0.8f))
-                {
-                    if (Mathf.Abs(pos.x) < safeHalf - 1.35f || pos.x * dirToOpp < 0f)
+                    float pushLimit = GetVehicleSafeHalfLimit(self, arena) - (isBoss ? 1.15f : 0.65f);
+                    if (Mathf.Abs(pos.x) < pushLimit || pos.x * dirToOpp < 0f)
                     {
                         SwitchTactic(AiTactic.FullStrike, 0.75f);
-                        return BuildFrame(dirToOpp);
+                        return BuildSafeGroundFrame(dirToOpp, self, arena, pos, vel, gravityMag);
                     }
                 }
             }
 
-            // Priority 4: Overhead Sawblade Timing & Caution
+            // Priority 4: Overhead Sawblade & Vehicle-Scaled Crusher Timing & Caution
+            if (arena != null && arena.Crushers != null)
+            {
+                float selfHalfLen = self.Config != null ? self.Config.chassisSize.x * 0.5f * self.ScaleMultiplier : 1.0f;
+                for (int i = 0; i < arena.Crushers.Length; i++)
+                {
+                    HydraulicCrusherHazard crusher = arena.Crushers[i];
+                    if (crusher == null)
+                    {
+                        continue;
+                    }
+
+                    float crusherCenterX = crusher.CurrentPosition.x;
+                    float crusherDx = crusherCenterX - pos.x;
+                    float absCrusherDx = Mathf.Abs(crusherDx);
+                    float clearance = crusher.DangerHalfWidth + selfHalfLen + 0.95f;
+                    bool mustAvoid = crusher.IsDangerous ||
+                                     crusher.IsWarningImminent ||
+                                     (crusher.IsHolding && absCrusherDx < clearance);
+                    if (!mustAvoid)
+                    {
+                        continue;
+                    }
+
+                    if (absCrusherDx < clearance)
+                    {
+                        bool canSprintThrough = crusher.Phase != HydraulicCrusherHazard.CrusherPhase.Slamming &&
+                                                crusher.Phase != HydraulicCrusherHazard.CrusherPhase.Holding &&
+                                                absCrusherDx < 0.95f &&
+                                                Mathf.Abs(vel.x) > 2.8f;
+                        if (canSprintThrough)
+                        {
+                            return BuildSafeGroundFrame(vel.x >= 0f ? 1f : -1f, self, arena, pos, vel, gravityMag);
+                        }
+
+                        float escapeDir = pos.x >= crusherCenterX ? 1f : -1f;
+                        return BuildSafeGroundFrame(escapeDir, self, arena, pos, vel, gravityMag);
+                    }
+
+                    bool oppAcrossPress = hasOpp && ((oppPos.x - crusherCenterX) * (pos.x - crusherCenterX) < 0f);
+                    if (absCrusherDx < clearance + 1.15f && oppAcrossPress)
+                    {
+                        if (Mathf.Abs(vel.x) > 0.8f)
+                        {
+                            return BuildSafeGroundFrame(vel.x > 0f ? -1f : 1f, self, arena, pos, vel, gravityMag);
+                        }
+
+                        return BuildSafeGroundFrame(0f, self, arena, pos, vel, gravityMag);
+                    }
+                }
+            }
+
             if (arena != null && arena.Saws != null)
             {
                 for (int i = 0; i < arena.Saws.Length; i++)
@@ -161,48 +289,92 @@ namespace TinyWrecks.Gameplay
                     {
                         if (Mathf.Abs(vel.x) > 1.2f)
                         {
-                            return BuildFrame(pos.x > saw.CurrentPosition.x ? 1f : -1f);
+                            return BuildSafeGroundFrame(pos.x > saw.CurrentPosition.x ? 1f : -1f, self, arena, pos, vel, gravityMag);
                         }
 
-                        return BuildFrame(0f);
+                        return BuildSafeGroundFrame(0f, self, arena, pos, vel, gravityMag);
                     }
+                }
+            }
+
+            // Priority 4.5: Anti-Wall-Climb & Elevated Corner Drop Defense
+            if (closedArena && hasOpp)
+            {
+                bool oppNearWall = Mathf.Abs(oppPos.x) > 6.6f;
+                bool oppElevatedOrClimbing = oppPos.y > pos.y + 0.48f ||
+                                             (oppNearWall && (Mathf.Abs(oppAngle) > 28f || oppVel.y > 0.9f));
+                bool bossCornerBait = isBoss &&
+                                      Mathf.Abs(oppPos.x) > 7.4f &&
+                                      oppVel.x * Mathf.Sign(oppPos.x) >= -0.3f;
+
+                if (oppElevatedOrClimbing || bossCornerBait)
+                {
+                    _wantInstantCounter = true;
+                    float safeStandOff = isBoss ? 5.2f : 4.5f;
+                    float predictedDropX = Mathf.Clamp(oppPos.x + oppVel.x * 0.45f, -9.5f, 9.5f);
+                    float distToDrop = Mathf.Abs(predictedDropX - pos.x);
+                    float awayFromWall = -Mathf.Sign(oppPos.x);
+
+                    if (distToDrop < safeStandOff || Mathf.Sign(oppPos.x) * pos.x > 4.4f)
+                    {
+                        return BuildSafeGroundFrame(awayFromWall, self, arena, pos, vel, gravityMag);
+                    }
+
+                    // Already at safe punish distance outside corner drop zone: hold ground & brake
+                    if (Mathf.Abs(vel.x) > 1.0f)
+                    {
+                        return BuildSafeGroundFrame(vel.x > 0f ? -1f : 1f, self, arena, pos, vel, gravityMag);
+                    }
+
+                    return BuildSafeGroundFrame(0f, self, arena, pos, vel, gravityMag);
                 }
             }
 
             // Priority 5: Incoming Aerial Attack Dodge & Setup Counter
-            if (hasOpp && !oppGrounded && oppPos.y > pos.y + 1.05f)
+            if (hasOpp && !oppGrounded && oppPos.y > pos.y + 0.80f)
             {
-                float oppLandingX = oppPos.x + oppVel.x * 0.38f;
-                if (Mathf.Abs(oppLandingX - pos.x) < 2.6f)
+                float oppLandingX = oppPos.x + oppVel.x * 0.45f;
+                float dangerRadius = isBoss ? 3.5f : 2.7f;
+                if (Mathf.Abs(oppLandingX - pos.x) < dangerRadius)
                 {
                     _wantInstantCounter = true;
                     bool oppLungingTowardMe = dx * oppVel.x < -1.5f;
                     float candidateDashX = pos.x + dirToOpp * 2.5f;
-                    bool dashRoom = Mathf.Abs(candidateDashX) < 9.5f &&
-                                    (arena == null || !arena.HasOpenDropEdges || Mathf.Abs(candidateDashX) < arena.SafePlatformHalfWidth - 1.2f);
+                    bool dashRoom = Mathf.Abs(oppPos.x) < 5.8f &&
+                                    Mathf.Abs(candidateDashX) < 9.5f &&
+                                    (arena == null || !arena.HasOpenDropEdges || Mathf.Abs(candidateDashX) < GetVehicleSafeHalfLimit(self, arena));
 
                     if (oppLungingTowardMe && dashRoom)
                     {
-                        return BuildFrame(dirToOpp);
+                        return BuildSafeGroundFrame(dirToOpp, self, arena, pos, vel, gravityMag);
                     }
 
                     float backDir = -dirToOpp;
-                    if (arena != null && arena.HasOpenDropEdges && Mathf.Abs(pos.x + backDir * 1.8f) > arena.SafePlatformHalfWidth - 1.0f)
+                    if (arena != null && arena.HasOpenDropEdges && Mathf.Abs(pos.x + backDir * 1.8f) > GetVehicleSafeHalfLimit(self, arena))
                     {
-                        return BuildFrame(dirToOpp);
+                        return BuildSafeGroundFrame(dirToOpp, self, arena, pos, vel, gravityMag);
                     }
 
-                    return BuildFrame(backDir);
+                    return BuildSafeGroundFrame(backDir, self, arena, pos, vel, gravityMag);
                 }
             }
 
-            // Priority 6: Opportunistic Vulnerability Punish
+            // Priority 6: Opportunistic Vulnerability & Wheelie Counter Punish
             float punishTiltThreshold = CurrentMatchupScore < 0 ? 22f : (CurrentMatchupScore > 0 ? 24f : 28f);
             if (hasOpp && ((_wantInstantCounter && oppGrounded) || (Mathf.Abs(oppAngle) > punishTiltThreshold && absDx < 6.5f)))
             {
                 _wantInstantCounter = false;
+                if (CanUseWheelieStrike(self, dirToOpp) && absDx > 1.8f && absDx < 6.2f)
+                {
+                    _wheelieCooldown = 1.1f;
+                    SwitchTactic(AiTactic.WheelieStrike, 0.92f);
+                    return BuildSafeGroundFrame(
+                        EvaluateGroundTacticAxis(self, pos, vel, dirToOpp, absDx, arena, angle, isBoss),
+                        self, arena, pos, vel, gravityMag);
+                }
+
                 SwitchTactic(AiTactic.FullStrike, CurrentMatchupScore < 0 ? 0.65f : 0.90f);
-                return BuildFrame(dirToOpp);
+                return BuildSafeGroundFrame(dirToOpp, self, arena, pos, vel, gravityMag);
             }
 
             if (oppGrounded)
@@ -215,11 +387,11 @@ namespace TinyWrecks.Gameplay
             {
                 if (Mathf.Abs(pos.x) > 2.4f && pos.y < -1.2f)
                 {
-                    return BuildFrame(pos.x > 0f ? -1f : 1f);
+                    return BuildSafeGroundFrame(pos.x > 0f ? -1f : 1f, self, arena, pos, vel, gravityMag);
                 }
 
                 SwitchTactic(AiTactic.FullStrike, 0.65f);
-                return BuildFrame(hasOpp ? dirToOpp : (pos.x > 0f ? -1f : 1f));
+                return BuildSafeGroundFrame(hasOpp ? dirToOpp : (pos.x > 0f ? -1f : 1f), self, arena, pos, vel, gravityMag);
             }
 
             // Priority 8: Tactical Ground State Machine (with Counter-Pick Stances)
@@ -301,7 +473,29 @@ namespace TinyWrecks.Gameplay
             }
             else if (_tactic == AiTactic.RampAmbush && hasOpp && absDx < 3.6f)
             {
-                SwitchTactic(AiTactic.FullStrike, CurrentMatchupScore < 0 ? 0.65f : 0.90f);
+                if (_wheelieCooldown <= 0f && CanUseWheelieStrike(self, dirToOpp) && Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity))
+                {
+                    _wheelieCooldown = 1.25f;
+                    SwitchTactic(AiTactic.WheelieStrike, 0.90f);
+                }
+                else
+                {
+                    SwitchTactic(AiTactic.FullStrike, CurrentMatchupScore < 0 ? 0.65f : 0.90f);
+                }
+            }
+            else if (_tactic == AiTactic.FullStrike &&
+                     hasOpp &&
+                     _wheelieCooldown <= 0f &&
+                     absDx >= 2.2f &&
+                     absDx <= 4.8f &&
+                     Mathf.Abs(angle) < 14f &&
+                     CanUseWheelieStrike(self, dirToOpp))
+            {
+                _wheelieCooldown = 1.25f;
+                if (Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity))
+                {
+                    SwitchTactic(AiTactic.WheelieStrike, 0.88f);
+                }
             }
 
             _tacticTimer -= dt;
@@ -313,6 +507,11 @@ namespace TinyWrecks.Gameplay
                     {
                         SwitchTactic(Random.value < 0.5f ? AiTactic.StalkWait : AiTactic.FeintBait, 0.75f);
                     }
+                    else if (hasOpp && absDx >= 2.2f && absDx <= 5.5f && CanUseWheelieStrike(self, dirToOpp))
+                    {
+                        _wheelieCooldown = 1.1f;
+                        SwitchTactic(AiTactic.WheelieStrike, 0.90f);
+                    }
                     else
                     {
                         SwitchTactic(AiTactic.FullStrike, 0.95f);
@@ -320,22 +519,29 @@ namespace TinyWrecks.Gameplay
                 }
                 else
                 {
-                    ChooseNextTactic(pos, oppPos, absDx, arena, selfLightOrAgile);
+                    ChooseNextTactic(self, pos, oppPos, absDx, dirToOpp, arena, selfLightOrAgile, isBoss, isLowGravity);
                 }
             }
 
-            _heldAxis = EvaluateGroundTacticAxis(pos, vel, dirToOpp, absDx, arena);
+            _heldAxis = ApplyOpenEdgeSafetyFilter(
+                EvaluateGroundTacticAxis(self, pos, vel, dirToOpp, absDx, arena, angle, isBoss),
+                self, arena, pos, vel, gravityMag);
             return BuildFrame(_heldAxis);
         }
 
         private void ChooseNextTactic(
+            VehicleController self,
             Vector2 pos,
             Vector2 oppPos,
             float absDx,
+            float dirToOpp,
             ArenaController arena,
-            bool selfLightOrAgile)
+            bool selfLightOrAgile,
+            bool isBoss,
+            bool isLowGravity)
         {
             bool openEdges = arena != null && arena.HasOpenDropEdges;
+            bool canWheelie = CanUseWheelieStrike(self, dirToOpp);
             bool sawNearCenter = false;
             if (arena != null && arena.Saws != null)
             {
@@ -349,9 +555,80 @@ namespace TinyWrecks.Gameplay
                 }
             }
 
-            // Stance 1: Advantage (+1) -> Aggressive Bully Pressure
+            // Boss Stance: Open-Edge Sumo Bulldozer vs Closed-Arena Anti-Corner Tactics
+            if (isBoss)
+            {
+                if (openEdges)
+                {
+                    float openRoll = Random.value;
+                    if (Mathf.Abs(oppPos.x) > 3.5f)
+                    {
+                        if (openRoll < 0.70f)
+                        {
+                            SwitchTactic(AiTactic.FullStrike, Random.Range(0.90f, 1.25f));
+                        }
+                        else if (canWheelie && absDx >= 2.2f && absDx <= 5.5f && _wheelieCooldown <= 0f)
+                        {
+                            _wheelieCooldown = 1.15f;
+                            SwitchTactic(AiTactic.WheelieStrike, Random.Range(0.85f, 1.05f));
+                        }
+                        else
+                        {
+                            SwitchTactic(AiTactic.FullStrike, 0.95f);
+                        }
+                    }
+                    else if (canWheelie && absDx >= 2.0f && absDx <= 5.5f && _wheelieCooldown <= 0f && openRoll < 0.45f)
+                    {
+                        _wheelieCooldown = 1.15f;
+                        SwitchTactic(AiTactic.WheelieStrike, Random.Range(0.85f, 1.05f));
+                    }
+                    else if (openRoll < 0.90f)
+                    {
+                        SwitchTactic(AiTactic.FullStrike, Random.Range(0.90f, 1.20f));
+                    }
+                    else
+                    {
+                        SwitchTactic(AiTactic.FeintBait, 0.55f);
+                    }
+
+                    return;
+                }
+
+                if (canWheelie && absDx >= 2.2f && absDx <= 5.5f && _wheelieCooldown <= 0f && Random.value < 0.58f)
+                {
+                    _wheelieCooldown = 1.25f;
+                    SwitchTactic(AiTactic.WheelieStrike, Random.Range(0.90f, 1.10f));
+                    return;
+                }
+
+                float bossRoll = Random.value;
+                if (bossRoll < 0.35f)
+                {
+                    SwitchTactic(AiTactic.FeintBait, 0.65f);
+                }
+                else if (bossRoll < 0.60f)
+                {
+                    SwitchTactic(AiTactic.StalkWait, 0.60f);
+                }
+                else
+                {
+                    SwitchTactic(AiTactic.FullStrike, 0.85f);
+                }
+
+                return;
+            }
+
+            // Stance 1: Advantage (+1) -> Aggressive Bully Pressure (mixed with Wheelie Strikes)
             if (CurrentMatchupScore > 0)
             {
+                if (canWheelie && absDx >= 2.2f && absDx <= 5.2f && _wheelieCooldown <= 0f &&
+                    Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity) * 0.85f)
+                {
+                    _wheelieCooldown = 1.25f;
+                    SwitchTactic(AiTactic.WheelieStrike, Random.Range(0.85f, 1.05f));
+                    return;
+                }
+
                 float r = Random.value;
                 if (absDx > 3.0f)
                 {
@@ -382,7 +659,7 @@ namespace TinyWrecks.Gameplay
             // Stance 2: Disadvantage (-1) -> Cunning Evasive Trickster
             if (CurrentMatchupScore < 0)
             {
-                if (!openEdges && Mathf.Abs(pos.x) > 4.8f && absDx < 5.8f && Random.value < 0.80f)
+                if (!openEdges && Mathf.Abs(pos.x) > (isLowGravity ? 4.2f : 4.8f) && absDx < 5.8f && Random.value < (isLowGravity ? 0.88f : 0.80f))
                 {
                     StartWallVault(pos.x);
                     return;
@@ -391,11 +668,16 @@ namespace TinyWrecks.Gameplay
                 float r = Random.value;
                 if (absDx > 4.2f)
                 {
-                    if (r < 0.36f)
+                    if (canWheelie && absDx < 5.8f && _wheelieCooldown <= 0f && r < 0.35f)
+                    {
+                        _wheelieCooldown = 1.25f;
+                        SwitchTactic(AiTactic.WheelieStrike, 0.88f);
+                    }
+                    else if (r < 0.48f)
                     {
                         SwitchTactic(AiTactic.StalkWait, Random.Range(0.65f, 1.15f));
                     }
-                    else if (r < 0.70f)
+                    else if (r < 0.72f)
                     {
                         SwitchTactic(AiTactic.FeintBait, Random.Range(0.75f, 0.95f));
                     }
@@ -425,7 +707,11 @@ namespace TinyWrecks.Gameplay
                 }
                 else
                 {
-                    if (r < 0.55f)
+                    if (openEdges && Mathf.Abs(pos.x) > GetVehicleSafeHalfLimit(self, arena) - 2.0f)
+                    {
+                        SwitchTactic(r < 0.65f ? AiTactic.FullStrike : AiTactic.RampAmbush, 0.70f);
+                    }
+                    else if (r < 0.55f)
                     {
                         SwitchTactic(AiTactic.CounterBackstep, 0.45f);
                     }
@@ -442,10 +728,25 @@ namespace TinyWrecks.Gameplay
                 return;
             }
 
-            // Stance 3: Neutral (0) -> Balanced Tactical Mix
-            if (!openEdges && Mathf.Abs(pos.x) > 5.5f && absDx < 5.0f && Random.value < 0.65f)
+            // Stance 3: Neutral (0) -> Balanced Tactical Mix + Low-G Air & Wheelie Exploitation
+            if (!openEdges && Mathf.Abs(pos.x) > (isLowGravity ? 4.5f : 5.5f) && absDx < 5.5f && Random.value < (isLowGravity ? 0.82f : 0.65f))
             {
                 StartWallVault(pos.x);
+                return;
+            }
+
+            bool nearOpenEdge = openEdges && Mathf.Abs(pos.x) > GetVehicleSafeHalfLimit(self, arena) - 2.0f;
+            if (nearOpenEdge)
+            {
+                SwitchTactic(Random.value < 0.70f ? AiTactic.FullStrike : AiTactic.RampAmbush, 0.75f);
+                return;
+            }
+
+            if (canWheelie && absDx >= 2.0f && absDx <= 5.6f && _wheelieCooldown <= 0f &&
+                Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity))
+            {
+                _wheelieCooldown = 1.25f;
+                SwitchTactic(AiTactic.WheelieStrike, Random.Range(0.85f, 1.05f));
                 return;
             }
 
@@ -453,25 +754,25 @@ namespace TinyWrecks.Gameplay
 
             if (absDx > 3.8f)
             {
-                if (roll < 0.34f)
+                if (roll < (isLowGravity ? 0.24f : 0.34f))
                 {
                     SwitchTactic(AiTactic.StalkWait, Random.Range(0.55f, 1.10f));
                     return;
                 }
 
-                if (roll < 0.59f && absDx < 8.2f)
+                if (roll < (isLowGravity ? 0.42f : 0.59f) && absDx < 8.2f)
                 {
                     SwitchTactic(AiTactic.FeintBait, Random.Range(0.70f, 0.92f));
                     return;
                 }
 
-                if (roll < 0.81f && Mathf.Abs(oppPos.x) > 3.2f && !sawNearCenter)
+                if (roll < (isLowGravity ? 0.80f : 0.81f) && Mathf.Abs(oppPos.x) > 3.2f && !sawNearCenter)
                 {
                     SwitchTactic(AiTactic.RampAmbush, Random.Range(0.95f, 1.45f));
                     return;
                 }
 
-                if (!openEdges && selfLightOrAgile && roll < 0.94f)
+                if (!openEdges && (selfLightOrAgile || isLowGravity) && roll < 0.94f)
                 {
                     StartWallVault(pos.x);
                     return;
@@ -481,15 +782,15 @@ namespace TinyWrecks.Gameplay
                 return;
             }
 
-            if (roll < 0.32f)
+            if (roll < 0.30f)
             {
                 SwitchTactic(AiTactic.CounterBackstep, Random.Range(0.36f, 0.48f));
             }
-            else if (roll < 0.55f)
+            else if (roll < 0.52f)
             {
                 SwitchTactic(AiTactic.FeintBait, Random.Range(0.68f, 0.85f));
             }
-            else if (!openEdges && selfLightOrAgile && roll < 0.72f)
+            else if (!openEdges && (selfLightOrAgile || isLowGravity) && roll < 0.72f)
             {
                 StartWallVault(pos.x);
             }
@@ -499,10 +800,46 @@ namespace TinyWrecks.Gameplay
             }
         }
 
-        private float EvaluateGroundTacticAxis(Vector2 pos, Vector2 vel, float dirToOpp, float absDx, ArenaController arena)
+        private float EvaluateGroundTacticAxis(
+            VehicleController self,
+            Vector2 pos,
+            Vector2 vel,
+            float dirToOpp,
+            float absDx,
+            ArenaController arena,
+            float angle,
+            bool isBoss)
         {
+            bool openEdges = arena != null && arena.HasOpenDropEdges;
+            float safeLimit = openEdges ? GetVehicleSafeHalfLimit(self, arena) : 9.5f;
+
             switch (_tactic)
             {
+                case AiTactic.WheelieStrike:
+                {
+                    float elapsed = _tacticDuration - _tacticTimer;
+                    const float preloadTime = 0.18f;
+                    bool cliffBehind = openEdges && (pos.x * (-dirToOpp) > safeLimit - 2.4f);
+
+                    if (elapsed < preloadTime && !cliffBehind)
+                    {
+                        return -dirToOpp;
+                    }
+
+                    float leadTilt = angle * dirToOpp;
+                    if (leadTilt > 50f)
+                    {
+                        return -dirToOpp;
+                    }
+
+                    if (leadTilt > 42f)
+                    {
+                        return 0f;
+                    }
+
+                    return dirToOpp;
+                }
+
                 case AiTactic.StalkWait:
                 {
                     float desiredMin = CurrentMatchupScore < 0 ? 5.8f : 4.6f;
@@ -514,7 +851,7 @@ namespace TinyWrecks.Gameplay
 
                     if (absDx < desiredMin)
                     {
-                        if (arena != null && arena.HasOpenDropEdges && Mathf.Abs(pos.x - dirToOpp * 1.5f) > arena.SafePlatformHalfWidth - 1.2f)
+                        if (openEdges && (pos.x * (-dirToOpp) > safeLimit - 2.2f))
                         {
                             return 0f;
                         }
@@ -534,7 +871,17 @@ namespace TinyWrecks.Gameplay
                 {
                     float elapsed = _tacticDuration - _tacticTimer;
                     float lungeTime = CurrentMatchupScore < 0 ? 0.22f : 0.30f;
-                    return elapsed < lungeTime ? dirToOpp : -dirToOpp;
+                    if (elapsed < lungeTime)
+                    {
+                        return dirToOpp;
+                    }
+
+                    if (openEdges && (pos.x * (-dirToOpp) > safeLimit - 2.6f))
+                    {
+                        return 0f;
+                    }
+
+                    return -dirToOpp;
                 }
 
                 case AiTactic.RampAmbush:
@@ -561,7 +908,7 @@ namespace TinyWrecks.Gameplay
                     return _wallTargetDir;
 
                 case AiTactic.CounterBackstep:
-                    if (arena != null && arena.HasOpenDropEdges && Mathf.Abs(pos.x - dirToOpp * 1.5f) > arena.SafePlatformHalfWidth - 1.2f)
+                    if (openEdges && (pos.x * (-dirToOpp) > safeLimit - 2.2f))
                     {
                         return 0f;
                     }
@@ -570,8 +917,163 @@ namespace TinyWrecks.Gameplay
 
                 case AiTactic.FullStrike:
                 default:
+                    if (isBoss && !openEdges && Mathf.Abs(pos.x) > 6.5f && Mathf.Sign(pos.x) == dirToOpp)
+                    {
+                        return 0f;
+                    }
+
                     return dirToOpp;
             }
+        }
+
+        private static float GetVehicleSafeHalfLimit(VehicleController self, ArenaController arena)
+        {
+            float wheelHalfSpan = (self != null && self.Config != null ? self.Config.wheelBaseHalfWidth : 0.8f) *
+                                  (self != null ? self.ScaleMultiplier : 1f);
+            float safeHalf = arena != null ? arena.SafePlatformHalfWidth : 9.0f;
+            return Mathf.Max(1.5f, safeHalf - wheelHalfSpan - 0.55f);
+        }
+
+        private static float ComputeStoppingDistance(
+            VehicleController self,
+            ArenaController arena,
+            float outwardSpeed,
+            float gravityMag)
+        {
+            if (outwardSpeed <= 0.05f)
+            {
+                return 0f;
+            }
+
+            bool icy = arena != null && arena.IsBlackIceActive;
+            float lagTime = icy ? 0.55f : 0.36f;
+            float baseDecel = icy
+                ? 2.5f
+                : ((self != null && self.Config != null && self.Config.chassisMass >= 7.0f) ? 7.2f : 9.2f);
+            float gravFactor = Mathf.Clamp(gravityMag / 12.5f, 0.45f, 1.0f);
+            float effDecel = Mathf.Max(1.8f, baseDecel * gravFactor);
+            return outwardSpeed * lagTime + (outwardSpeed * outwardSpeed) / (2f * effDecel);
+        }
+
+        private static float ApplyOpenEdgeSafetyFilter(
+            float desiredAxis,
+            VehicleController self,
+            ArenaController arena,
+            Vector2 pos,
+            Vector2 vel,
+            float gravityMag)
+        {
+            if (arena == null || !arena.HasOpenDropEdges)
+            {
+                return desiredAxis;
+            }
+
+            float safeLimit = GetVehicleSafeHalfLimit(self, arena);
+
+            // Check A: Hard outer cliff boundary + current-velocity stopping distance emergency brake
+            float stopRight = vel.x > 0.2f ? ComputeStoppingDistance(self, arena, vel.x, gravityMag) : 0f;
+            float stopLeft = vel.x < -0.2f ? ComputeStoppingDistance(self, arena, -vel.x, gravityMag) : 0f;
+            if (pos.x >= safeLimit || (vel.x > 0.2f && pos.x + stopRight >= safeLimit))
+            {
+                return -1f;
+            }
+
+            if (pos.x <= -safeLimit || (vel.x < -0.2f && pos.x - stopLeft <= -safeLimit))
+            {
+                return 1f;
+            }
+
+            // Check B: Pre-acceleration lookahead so bots never accelerate from standstill off a nearby edge
+            if (Mathf.Abs(desiredAxis) > 0.1f)
+            {
+                float dir = Mathf.Sign(desiredAxis);
+                float distToEdge = safeLimit - pos.x * dir;
+                float projectedSpeed = Mathf.Max(0f, vel.x * dir) + (arena.IsBlackIceActive ? 2.2f : 2.8f);
+                float projectedStop = ComputeStoppingDistance(self, arena, projectedSpeed, gravityMag);
+                if (distToEdge <= projectedStop)
+                {
+                    return vel.x * dir > 0.35f ? -dir : 0f;
+                }
+            }
+
+            // Check C: Collapsed Crumbling Bridge gap avoidance + retreat from Cracked slab under tires
+            if (arena.BridgeSegments != null && arena.BridgeSegments.Length > 0)
+            {
+                float wheelHalfSpan = (self != null && self.Config != null ? self.Config.wheelBaseHalfWidth : 0.8f) *
+                                      (self != null ? self.ScaleMultiplier : 1f);
+                bool standingOnCracked = false;
+                float crackedEscapeDir = 0f;
+
+                for (int i = 0; i < arena.BridgeSegments.Length; i++)
+                {
+                    BreakableBridgeSegment seg = arena.BridgeSegments[i];
+                    if (seg == null)
+                    {
+                        continue;
+                    }
+
+                    if (!seg.IsCollapsed)
+                    {
+                        if (seg.State == BreakableBridgeSegment.BridgeState.Cracked &&
+                            Mathf.Abs(pos.x - seg.InitialWorldX) <= 1.15f + wheelHalfSpan * 0.5f)
+                        {
+                            standingOnCracked = true;
+                            crackedEscapeDir = pos.x >= 0f ? 1f : -1f;
+                        }
+
+                        continue;
+                    }
+
+                    float toHole = seg.InitialWorldX - pos.x;
+                    float holeDir = toHole >= 0f ? 1f : -1f;
+                    float distToGapEdge = Mathf.Abs(toHole) - 1.0f - wheelHalfSpan - 0.35f;
+                    if (distToGapEdge <= -0.4f)
+                    {
+                        continue;
+                    }
+
+                    if (vel.x * holeDir > 0.25f)
+                    {
+                        float stopDist = ComputeStoppingDistance(self, arena, Mathf.Abs(vel.x), gravityMag);
+                        if (distToGapEdge <= stopDist)
+                        {
+                            return -holeDir;
+                        }
+                    }
+
+                    if (desiredAxis * holeDir > 0.1f)
+                    {
+                        float projectedSpeed = Mathf.Max(0f, vel.x * holeDir) + 2.6f;
+                        float projectedStop = ComputeStoppingDistance(self, arena, projectedSpeed, gravityMag);
+                        if (distToGapEdge <= projectedStop)
+                        {
+                            return vel.x * holeDir > 0.35f ? -holeDir : (standingOnCracked ? crackedEscapeDir : 0f);
+                        }
+                    }
+                }
+
+                if (standingOnCracked && Mathf.Abs(desiredAxis) < 0.1f)
+                {
+                    float distToPierEdge = safeLimit - pos.x * crackedEscapeDir;
+                    if (distToPierEdge > 0.35f)
+                    {
+                        return crackedEscapeDir;
+                    }
+                }
+            }
+
+            return desiredAxis;
+        }
+
+        private static PlayerInputFrame BuildSafeGroundFrame(
+            float desiredAxis,
+            VehicleController self,
+            ArenaController arena,
+            Vector2 pos,
+            Vector2 vel,
+            float gravityMag)
+        {
+            return BuildFrame(ApplyOpenEdgeSafetyFilter(desiredAxis, self, arena, pos, vel, gravityMag));
         }
 
         private void StartWallVault(float currentX)

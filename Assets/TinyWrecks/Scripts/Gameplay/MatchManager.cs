@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using TinyWrecks.Arena;
 using TinyWrecks.Config;
 using TinyWrecks.Input;
@@ -21,16 +22,20 @@ namespace TinyWrecks.Gameplay
     {
         VsAi = 0,
         Local2P = 1,
-        KingOfTheHill = 2
+        KingOfTheHill = 2,
+        Missions = 3
     }
 
     /// <summary>
     /// Authoritative game loop controller managing Main Menu selection, 1P vs AI, 2P Local,
-    /// and King of the Hill survival modes, Sudden Death hazards, instant KO slow-mo, and rematches.
+    /// King of the Hill, 12-mission Solo Campaign, Chaos mutators, Sudden Death hazards, and KO flow.
     /// </summary>
     public class MatchManager : MonoBehaviour
     {
         private const string BestStreakPrefKey = "TW_BestKothStreak";
+        private const string MissionsMaskPrefKey = "TW_MissionsMask";
+        private const string DozerUnlockedPrefKey = "TW_DozerUnlocked";
+        private static readonly Vector2 BaselineGravity = new Vector2(0f, -12.5f);
 
         public static MatchManager Instance { get; private set; }
 
@@ -45,6 +50,7 @@ namespace TinyWrecks.Gameplay
         [SerializeField] private MatchInputRouter inputRouter;
         [SerializeField] private AiDriverController aiDriver;
         [SerializeField] private ExplosionPool explosionPool;
+        [SerializeField] private ExplosiveHazard tntCratePrefab;
         [SerializeField] private DynamicArenaCamera arenaCamera;
         [SerializeField] private MatchHudController hud;
 
@@ -56,13 +62,27 @@ namespace TinyWrecks.Gameplay
         private int _p1CarChoice = -1;
         private int _p2CarChoice = -1;
         private int _arenaChoice = -1;
+        private RoundMutator _chaosMutator = RoundMutator.None;
+        private int _selectedMissionIndex;
         private int _lastArenaIndex = -1;
         private bool _isNewKothRecord;
+        private float _motorMultiplierP1 = 1f;
+        private float _motorMultiplierP2 = 1f;
+        private float _airdropTimer;
+        private readonly List<ExplosiveHazard> _runtimeAirdrops = new List<ExplosiveHazard>();
 
         public MatchState State { get; private set; }
         public GameMode Mode => _gameMode;
         public bool IsVsAi => _gameMode != GameMode.Local2P;
         public bool IsKingOfTheHill => _gameMode == GameMode.KingOfTheHill;
+        public bool IsMissions => _gameMode == GameMode.Missions;
+        public bool IsSurvivalMode => IsKingOfTheHill || (IsMissions && CurrentMission.ObjectiveType == MissionObjectiveType.SurvivalWaves);
+        public MissionDefinition CurrentMission => MissionCatalog.GetMission(_selectedMissionIndex);
+        public RoundMutator SelectedChaosMutator => _chaosMutator;
+        public RoundMutator ActiveRoundMutator { get; private set; }
+        public int SelectedMissionIndex => _selectedMissionIndex;
+        public int MissionsCompletedMask { get; private set; }
+        public bool IsDozerUnlocked { get; private set; }
         public int P1Stars { get; private set; }
         public int P2Stars { get; private set; }
         public int CurrentStreak { get; private set; }
@@ -75,13 +95,21 @@ namespace TinyWrecks.Gameplay
         public ArenaController ActiveArena => _activeArenaInstance;
         public MatchInputRouter InputRouter => inputRouter;
         public int VehicleCatalogCount => vehicleCatalog != null ? vehicleCatalog.Length : 0;
+        public int UnlockedVehicleCount => CountUnlockedVehicles();
         public int ArenaCatalogCount => arenaPrefabs != null ? arenaPrefabs.Length : 0;
 
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
             Instance = this;
             _baseFixedDeltaTime = Time.fixedDeltaTime > 0f ? Time.fixedDeltaTime : 0.02f;
-            BestKothStreak = PlayerPrefs.GetInt(BestStreakPrefKey, 0);
+            Physics2D.gravity = BaselineGravity;
+            LoadProgressionState();
         }
 
         private void Start()
@@ -95,6 +123,8 @@ namespace TinyWrecks.Gameplay
                     CycleP1Car,
                     CycleP2Car,
                     CycleArena,
+                    CycleChaosMutator,
+                    SelectMission,
                     StartMatchFromMenu,
                     ToggleSfx);
             }
@@ -110,11 +140,13 @@ namespace TinyWrecks.Gameplay
         private void OnDisable()
         {
             RestoreNormalTimeScale();
+            Physics2D.gravity = BaselineGravity;
         }
 
         private void OnDestroy()
         {
             RestoreNormalTimeScale();
+            Physics2D.gravity = BaselineGravity;
             if (inputRouter != null)
             {
                 inputRouter.OnMenuKeyPressed -= HandleMenuKeyPressed;
@@ -145,7 +177,7 @@ namespace TinyWrecks.Gameplay
 
         public void CycleP1Car(int delta)
         {
-            _p1CarChoice = CycleChoice(_p1CarChoice, VehicleCatalogCount, delta);
+            _p1CarChoice = CycleChoice(_p1CarChoice, UnlockedVehicleCount, delta);
             if (_p1CarChoice >= 0 && _p1CarChoice < VehicleCatalogCount && vehicleCatalog[_p1CarChoice] != null)
             {
                 ArcadeAudioManager.Instance?.PlayEnginePreview(vehicleCatalog[_p1CarChoice].visualStyle);
@@ -156,8 +188,8 @@ namespace TinyWrecks.Gameplay
 
         public void CycleP2Car(int delta)
         {
-            _p2CarChoice = CycleChoice(_p2CarChoice, VehicleCatalogCount, delta);
-            if (!IsKingOfTheHill && _p2CarChoice >= 0 && _p2CarChoice < VehicleCatalogCount && vehicleCatalog[_p2CarChoice] != null)
+            _p2CarChoice = CycleChoice(_p2CarChoice, UnlockedVehicleCount, delta);
+            if (!IsKingOfTheHill && !IsMissions && _p2CarChoice >= 0 && _p2CarChoice < VehicleCatalogCount && vehicleCatalog[_p2CarChoice] != null)
             {
                 ArcadeAudioManager.Instance?.PlayEnginePreview(vehicleCatalog[_p2CarChoice].visualStyle);
             }
@@ -171,6 +203,35 @@ namespace TinyWrecks.Gameplay
             if (State == MatchState.MainMenu)
             {
                 SpawnArenaInstance(_arenaChoice >= 0 ? _arenaChoice : 0);
+                if (arenaCamera != null)
+                {
+                    arenaCamera.SnapToArenaDefault();
+                }
+            }
+
+            RefreshMainMenuUi();
+        }
+
+        public void CycleChaosMutator(int delta)
+        {
+            const int mutatorCount = 7; // None..Random
+            int next = ((int)_chaosMutator + delta) % mutatorCount;
+            if (next < 0)
+            {
+                next += mutatorCount;
+            }
+
+            _chaosMutator = (RoundMutator)next;
+            RefreshMainMenuUi();
+        }
+
+        public void SelectMission(int zeroBasedIndex)
+        {
+            _selectedMissionIndex = Mathf.Clamp(zeroBasedIndex, 0, MissionCatalog.MissionCount - 1);
+            if (State == MatchState.MainMenu)
+            {
+                MissionDefinition mission = CurrentMission;
+                SpawnArenaInstance(mission.ArenaIndex);
                 if (arenaCamera != null)
                 {
                     arenaCamera.SnapToArenaDefault();
@@ -194,6 +255,8 @@ namespace TinyWrecks.Gameplay
             }
 
             RestoreNormalTimeScale();
+            ResetGlobalMutators();
+            ClearRuntimeAirdrops();
             ClearActiveVehicles();
             P1Stars = 0;
             P2Stars = 0;
@@ -202,8 +265,11 @@ namespace TinyWrecks.Gameplay
             _isNewKothRecord = false;
             RoundElapsed = 0f;
             IsSuddenDeath = false;
+            ActiveRoundMutator = RoundMutator.None;
 
-            int previewArena = _arenaChoice >= 0 ? _arenaChoice : 0;
+            int previewArena = IsMissions
+                ? CurrentMission.ArenaIndex
+                : (_arenaChoice >= 0 ? _arenaChoice : 0);
             SpawnArenaInstance(previewArena);
 
             if (arenaCamera != null)
@@ -235,17 +301,21 @@ namespace TinyWrecks.Gameplay
             P1Stars = 0;
             P2Stars = 0;
             CurrentStreak = 0;
-            CurrentWave = IsKingOfTheHill ? 1 : 0;
+            CurrentWave = IsSurvivalMode ? 1 : 0;
             _isNewKothRecord = false;
-            BestKothStreak = PlayerPrefs.GetInt(BestStreakPrefKey, 0);
+            LoadProgressionState();
             _lastArenaIndex = -1;
 
             if (hud != null)
             {
                 hud.ShowMainMenu(false);
                 hud.HideWinnerScreen();
-                hud.UpdateScores(P1Stars, P2Stars, -1);
-                hud.UpdateKothStats(CurrentWave, CurrentStreak, BestKothStreak);
+                hud.UpdateScores(P1Stars, P2Stars, -1, GetCurrentTargetStars());
+                hud.UpdateKothStats(
+                    CurrentWave,
+                    CurrentStreak,
+                    IsMissions ? CurrentMission.TargetCount : BestKothStreak,
+                    IsMissions);
             }
 
             StartRound();
@@ -264,12 +334,39 @@ namespace TinyWrecks.Gameplay
             }
         }
 
+        public void PlayWorldExplosion(Vector2 worldPos, float shakeIntensity = 0.35f)
+        {
+            if (explosionPool != null)
+            {
+                explosionPool.PlayExplosion(worldPos);
+            }
+
+            if (arenaCamera != null)
+            {
+                arenaCamera.TriggerShake(shakeIntensity);
+            }
+
+            ArcadeAudioManager.Instance?.PlayKoExplosion();
+        }
+
         public bool TryForceStartRoundForTest(bool vsAi, int arenaIdx, int p1CarIdx, int p2CarIdx)
         {
             _gameMode = vsAi ? GameMode.VsAi : GameMode.Local2P;
             _arenaChoice = arenaIdx;
             _p1CarChoice = p1CarIdx;
             _p2CarChoice = p2CarIdx;
+            _chaosMutator = RoundMutator.None;
+            StartMatch();
+            return ActiveArena != null && ActiveVehicleP1 != null && ActiveVehicleP2 != null;
+        }
+
+        public bool TryForceStartRoundWithMutatorForTest(bool vsAi, int arenaIdx, int p1CarIdx, int p2CarIdx, RoundMutator mutator)
+        {
+            _gameMode = vsAi ? GameMode.VsAi : GameMode.Local2P;
+            _arenaChoice = arenaIdx;
+            _p1CarChoice = p1CarIdx;
+            _p2CarChoice = p2CarIdx;
+            _chaosMutator = mutator;
             StartMatch();
             return ActiveArena != null && ActiveVehicleP1 != null && ActiveVehicleP2 != null;
         }
@@ -279,6 +376,15 @@ namespace TinyWrecks.Gameplay
             _gameMode = GameMode.KingOfTheHill;
             _arenaChoice = arenaIdx;
             _p1CarChoice = p1CarIdx;
+            _chaosMutator = RoundMutator.None;
+            StartMatch();
+            return ActiveArena != null && ActiveVehicleP1 != null && ActiveVehicleP2 != null;
+        }
+
+        public bool TryForceStartMissionForTest(int missionZeroBasedIndex)
+        {
+            _gameMode = GameMode.Missions;
+            _selectedMissionIndex = Mathf.Clamp(missionZeroBasedIndex, 0, MissionCatalog.MissionCount - 1);
             StartMatch();
             return ActiveArena != null && ActiveVehicleP1 != null && ActiveVehicleP2 != null;
         }
@@ -291,15 +397,39 @@ namespace TinyWrecks.Gameplay
             RefreshMainMenuUi();
         }
 
+        public void GetProgressionSnapshotForTest(out int missionsMask, out bool dozerUnlocked, out int bestStreak)
+        {
+            missionsMask = MissionsCompletedMask;
+            dozerUnlocked = IsDozerUnlocked;
+            bestStreak = BestKothStreak;
+        }
+
+        public void RestoreProgressionStateForTest(int missionsMask, bool dozerUnlocked, int bestStreak)
+        {
+            MissionsCompletedMask = missionsMask;
+            IsDozerUnlocked = dozerUnlocked;
+            BestKothStreak = Mathf.Max(0, bestStreak);
+            PlayerPrefs.SetInt(MissionsMaskPrefKey, MissionsCompletedMask);
+            PlayerPrefs.SetInt(DozerUnlockedPrefKey, IsDozerUnlocked ? 1 : 0);
+            PlayerPrefs.SetInt(BestStreakPrefKey, BestKothStreak);
+            PlayerPrefs.Save();
+            RefreshMainMenuUi();
+        }
+
         private void StartRound()
         {
             RestoreNormalTimeScale();
+            ResetGlobalMutators();
+            ClearRuntimeAirdrops();
             ClearActiveVehicles();
 
             RoundElapsed = 0f;
             IsSuddenDeath = false;
 
-            int arenaIdx = _arenaChoice >= 0 ? _arenaChoice : PickRandomArenaAvoidRepeat();
+            MissionDefinition mission = CurrentMission;
+            int arenaIdx = IsMissions
+                ? mission.ArenaIndex
+                : (_arenaChoice >= 0 ? _arenaChoice : PickRandomArenaAvoidRepeat());
             ArenaController arena = SpawnArenaInstance(arenaIdx);
             _lastArenaIndex = arenaIdx;
 
@@ -307,6 +437,11 @@ namespace TinyWrecks.Gameplay
             {
                 arena.ResetLava();
             }
+
+            RoundMutator resolvedMutator = IsMissions
+                ? mission.Mutator
+                : MissionCatalog.ResolveConcreteMutator(_chaosMutator);
+            ApplyMutatorEnvironment(resolvedMutator, arena);
 
             if (aiDriver != null)
             {
@@ -319,11 +454,37 @@ namespace TinyWrecks.Gameplay
                 inputRouter.SoloModeArrowsControlP1 = IsVsAi;
             }
 
-            VehicleConfig p1Cfg = ResolveVehicleConfig(_p1CarChoice);
-            VehicleConfig p2Cfg = IsKingOfTheHill ? ResolveVehicleConfig(-1) : ResolveVehicleConfig(_p2CarChoice);
+            VehicleConfig p1Cfg = IsMissions
+                ? ResolveVehicleConfigUnrestricted(mission.PlayerVehicleIndex)
+                : ResolveUnlockedVehicleConfig(_p1CarChoice);
 
-            ActiveVehicleP1 = SpawnVehicle(0, 1, arena != null ? arena.SpawnPointP1 : null, p1Cfg);
-            ActiveVehicleP2 = SpawnVehicle(1, -1, arena != null ? arena.SpawnPointP2 : null, p2Cfg);
+            VehicleConfig p2Cfg;
+            float p2Scale = 1f;
+            float p2BossMotor = 1f;
+            if (IsMissions)
+            {
+                int enemyIdx = mission.ObjectiveType == MissionObjectiveType.SurvivalWaves
+                    ? mission.GetEnemyVehicleIndexForWave(Mathf.Max(0, CurrentWave - 1))
+                    : mission.EnemyVehicleIndex;
+                p2Cfg = ResolveVehicleConfigUnrestricted(enemyIdx);
+                p2Scale = mission.EnemyScaleMultiplier;
+                p2BossMotor = mission.EnemyMotorMultiplier;
+            }
+            else
+            {
+                p2Cfg = IsKingOfTheHill
+                    ? ResolveUnlockedVehicleConfig(-1)
+                    : ResolveUnlockedVehicleConfig(_p2CarChoice);
+            }
+
+            ActiveVehicleP1 = SpawnVehicle(0, 1, arena != null ? arena.SpawnPointP1 : null, p1Cfg, 1f, _motorMultiplierP1);
+            ActiveVehicleP2 = SpawnVehicle(1, -1, arena != null ? arena.SpawnPointP2 : null, p2Cfg, p2Scale, _motorMultiplierP2 * p2BossMotor);
+
+            if (resolvedMutator == RoundMutator.OneWheelDerby)
+            {
+                ActiveVehicleP1?.ApplyOneWheelMutator();
+                ActiveVehicleP2?.ApplyOneWheelMutator();
+            }
 
             if (arenaCamera != null)
             {
@@ -335,19 +496,34 @@ namespace TinyWrecks.Gameplay
             if (hud != null)
             {
                 int aiMatchup = (IsVsAi && p2Cfg != null) ? p2Cfg.EvaluateMatchupAgainst(p1Cfg) : 0;
-                string botTag = aiMatchup > 0 ? "BOT - AGGRO" : (aiMatchup < 0 ? "BOT - TRICKY" : "BOT");
+                string botTag = IsMissions && mission.ObjectiveType == MissionObjectiveType.BossDuel
+                    ? "BOSS"
+                    : (aiMatchup > 0 ? "BOT - AGGRO" : (aiMatchup < 0 ? "BOT - TRICKY" : "BOT"));
+                string p2Name = p2Cfg != null ? p2Cfg.vehicleName : "Buggy";
+                if (IsMissions && mission.ObjectiveType == MissionObjectiveType.BossDuel)
+                {
+                    p2Name = "MEGA-DOZER";
+                }
 
                 hud.SetSuddenDeathVisible(false);
                 hud.HideRoundBanner();
                 hud.ConfigureMatchHud(
                     _gameMode,
                     p1Cfg != null ? p1Cfg.vehicleName : "Buggy",
-                    p2Cfg != null ? p2Cfg.vehicleName : "Buggy",
+                    p2Name,
                     arena != null ? arena.ArenaName : "Arena",
-                    botTag);
-                if (IsKingOfTheHill)
+                    botTag,
+                    GetCurrentTargetStars(),
+                    resolvedMutator,
+                    IsSurvivalMode,
+                    IsMissions ? $"#{mission.Number} {mission.Title}" : null);
+                if (IsSurvivalMode)
                 {
-                    hud.UpdateKothStats(CurrentWave, CurrentStreak, BestKothStreak);
+                    hud.UpdateKothStats(
+                        CurrentWave,
+                        CurrentStreak,
+                        IsMissions ? mission.TargetCount : BestKothStreak,
+                        IsMissions);
                 }
             }
 
@@ -355,14 +531,16 @@ namespace TinyWrecks.Gameplay
             State = MatchState.Playing;
         }
 
-        private void SpawnNextKothWave()
+        private void SpawnNextSurvivalWave()
         {
             RestoreNormalTimeScale();
+            ClearRuntimeAirdrops();
             DestroyVehicle(ActiveVehicleP2);
             ActiveVehicleP2 = null;
 
             RoundElapsed = 0f;
             IsSuddenDeath = false;
+            _airdropTimer = 1.4f;
             if (_activeArenaInstance != null)
             {
                 _activeArenaInstance.ResetLava();
@@ -393,9 +571,17 @@ namespace TinyWrecks.Gameplay
                 }
             }
 
+            MissionDefinition mission = CurrentMission;
             VehicleConfig p1Cfg = ActiveVehicleP1 != null ? ActiveVehicleP1.Config : null;
-            VehicleConfig p2Cfg = ResolveVehicleConfig(-1);
-            ActiveVehicleP2 = SpawnVehicle(1, enemyFacing, spawnPoint, p2Cfg);
+            VehicleConfig p2Cfg = IsMissions
+                ? ResolveVehicleConfigUnrestricted(mission.GetEnemyVehicleIndexForWave(Mathf.Max(0, CurrentWave - 1)))
+                : ResolveUnlockedVehicleConfig(-1);
+
+            ActiveVehicleP2 = SpawnVehicle(1, enemyFacing, spawnPoint, p2Cfg, 1f, _motorMultiplierP2);
+            if (ActiveRoundMutator == RoundMutator.OneWheelDerby)
+            {
+                ActiveVehicleP2?.ApplyOneWheelMutator();
+            }
 
             if (arenaCamera != null)
             {
@@ -416,8 +602,16 @@ namespace TinyWrecks.Gameplay
                     p1Cfg != null ? p1Cfg.vehicleName : "Buggy",
                     p2Cfg != null ? p2Cfg.vehicleName : "Buggy",
                     _activeArenaInstance != null ? _activeArenaInstance.ArenaName : "Arena",
-                    botTag);
-                hud.UpdateKothStats(CurrentWave, CurrentStreak, BestKothStreak);
+                    botTag,
+                    GetCurrentTargetStars(),
+                    ActiveRoundMutator,
+                    IsSurvivalMode,
+                    IsMissions ? $"#{mission.Number} {mission.Title}" : null);
+                hud.UpdateKothStats(
+                    CurrentWave,
+                    CurrentStreak,
+                    IsMissions ? mission.TargetCount : BestKothStreak,
+                    IsMissions);
             }
 
             ArcadeAudioManager.Instance?.PlayRoundStart();
@@ -482,19 +676,135 @@ namespace TinyWrecks.Gameplay
             return pick;
         }
 
-        private VehicleConfig ResolveVehicleConfig(int choiceIndex)
+        private VehicleConfig ResolveUnlockedVehicleConfig(int choiceIndex)
+        {
+            int unlockedCount = UnlockedVehicleCount;
+            if (vehicleCatalog == null || unlockedCount <= 0)
+            {
+                return null;
+            }
+
+            if (choiceIndex >= 0 && choiceIndex < unlockedCount)
+            {
+                return vehicleCatalog[choiceIndex];
+            }
+
+            return vehicleCatalog[Random.Range(0, unlockedCount)];
+        }
+
+        private VehicleConfig ResolveVehicleConfigUnrestricted(int choiceIndex)
         {
             if (vehicleCatalog == null || vehicleCatalog.Length == 0)
             {
                 return null;
             }
 
-            if (choiceIndex >= 0 && choiceIndex < vehicleCatalog.Length)
+            int safe = Mathf.Clamp(choiceIndex, 0, vehicleCatalog.Length - 1);
+            return vehicleCatalog[safe];
+        }
+
+        private int CountUnlockedVehicles()
+        {
+            if (vehicleCatalog == null || vehicleCatalog.Length == 0)
             {
-                return vehicleCatalog[choiceIndex];
+                return 0;
             }
 
-            return vehicleCatalog[Random.Range(0, vehicleCatalog.Length)];
+            int count = 0;
+            for (int i = 0; i < vehicleCatalog.Length; i++)
+            {
+                VehicleConfig cfg = vehicleCatalog[i];
+                if (cfg != null && (!cfg.requiresCampaignUnlock || IsDozerUnlocked))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        private void LoadProgressionState()
+        {
+            BestKothStreak = PlayerPrefs.GetInt(BestStreakPrefKey, 0);
+            MissionsCompletedMask = PlayerPrefs.GetInt(MissionsMaskPrefKey, 0);
+            IsDozerUnlocked = PlayerPrefs.GetInt(DozerUnlockedPrefKey, 0) == 1;
+        }
+
+        private int GetCurrentTargetStars()
+        {
+            if (IsMissions && CurrentMission.ObjectiveType != MissionObjectiveType.SurvivalWaves)
+            {
+                return Mathf.Max(1, CurrentMission.TargetCount);
+            }
+
+            return matchConfig != null ? matchConfig.starsToWin : 5;
+        }
+
+        private void ResetGlobalMutators()
+        {
+            Physics2D.gravity = BaselineGravity;
+            _motorMultiplierP1 = 1f;
+            _motorMultiplierP2 = 1f;
+            _airdropTimer = 0f;
+            if (_activeArenaInstance != null)
+            {
+                _activeArenaInstance.ApplyIceMutator(false);
+            }
+        }
+
+        private void ApplyMutatorEnvironment(RoundMutator mutator, ArenaController arena)
+        {
+            ActiveRoundMutator = mutator;
+            _motorMultiplierP1 = 1f;
+            _motorMultiplierP2 = 1f;
+            _airdropTimer = 0f;
+            Physics2D.gravity = BaselineGravity;
+
+            if (arena != null)
+            {
+                arena.ApplyIceMutator(mutator == RoundMutator.BlackIce);
+            }
+
+            switch (mutator)
+            {
+                case RoundMutator.MoonGravity:
+                    Physics2D.gravity = new Vector2(0f, -5.2f);
+                    break;
+                case RoundMutator.TurboNitro:
+                    _motorMultiplierP1 = 1.48f;
+                    _motorMultiplierP2 = 1.48f;
+                    break;
+                case RoundMutator.TntAirdrop:
+                    _airdropTimer = 1.4f;
+                    break;
+            }
+        }
+
+        private void ClearRuntimeAirdrops()
+        {
+            for (int i = 0; i < _runtimeAirdrops.Count; i++)
+            {
+                if (_runtimeAirdrops[i] != null)
+                {
+                    Destroy(_runtimeAirdrops[i].gameObject);
+                }
+            }
+
+            _runtimeAirdrops.Clear();
+        }
+
+        private void SpawnTntAirdrop()
+        {
+            if (tntCratePrefab == null)
+            {
+                return;
+            }
+
+            float halfWidth = _activeArenaInstance != null ? Mathf.Min(7.2f, _activeArenaInstance.SafePlatformHalfWidth - 1.5f) : 6f;
+            float spawnX = Random.Range(-halfWidth, halfWidth);
+            ExplosiveHazard crate = Instantiate(tntCratePrefab, new Vector3(spawnX, 6.2f, 0f), Quaternion.identity);
+            crate.MarkDynamicAirdrop();
+            _runtimeAirdrops.Add(crate);
         }
 
         private static int CycleChoice(int current, int catalogCount, int delta)
@@ -521,11 +831,11 @@ namespace TinyWrecks.Gameplay
                 return;
             }
 
-            string p1Label = _p1CarChoice >= 0 && _p1CarChoice < VehicleCatalogCount && vehicleCatalog[_p1CarChoice] != null
+            string p1Label = _p1CarChoice >= 0 && _p1CarChoice < UnlockedVehicleCount && vehicleCatalog[_p1CarChoice] != null
                 ? vehicleCatalog[_p1CarChoice].vehicleName.ToUpperInvariant()
                 : "RANDOM";
 
-            string p2Label = _p2CarChoice >= 0 && _p2CarChoice < VehicleCatalogCount && vehicleCatalog[_p2CarChoice] != null
+            string p2Label = _p2CarChoice >= 0 && _p2CarChoice < UnlockedVehicleCount && vehicleCatalog[_p2CarChoice] != null
                 ? vehicleCatalog[_p2CarChoice].vehicleName.ToUpperInvariant()
                 : "RANDOM";
 
@@ -534,10 +844,26 @@ namespace TinyWrecks.Gameplay
                 : "RANDOM";
 
             bool muted = ArcadeAudioManager.Instance != null && ArcadeAudioManager.Instance.IsMuted;
-            hud.UpdateMainMenuState(_gameMode, p1Label, p2Label, arenaLabel, BestKothStreak, muted);
+            hud.UpdateMainMenuState(
+                _gameMode,
+                p1Label,
+                p2Label,
+                arenaLabel,
+                BestKothStreak,
+                muted,
+                _chaosMutator,
+                _selectedMissionIndex,
+                MissionsCompletedMask,
+                IsDozerUnlocked);
         }
 
-        private VehicleController SpawnVehicle(int playerIndex, int facing, Transform spawnPoint, VehicleConfig cfg)
+        private VehicleController SpawnVehicle(
+            int playerIndex,
+            int facing,
+            Transform spawnPoint,
+            VehicleConfig cfg,
+            float scaleMultiplier = 1f,
+            float motorMultiplier = 1f)
         {
             if (vehiclePrefab == null)
             {
@@ -547,7 +873,7 @@ namespace TinyWrecks.Gameplay
             Vector3 pos = spawnPoint != null ? spawnPoint.position : new Vector3(facing * -6f, -2f, 0f);
             VehicleController vehicle = Instantiate(vehiclePrefab, pos, Quaternion.identity);
             vehicle.name = playerIndex == 0 ? "Vehicle_P1" : (IsVsAi ? "Vehicle_AI" : "Vehicle_P2");
-            vehicle.Initialize(playerIndex, facing, cfg);
+            vehicle.Initialize(playerIndex, facing, cfg, scaleMultiplier, motorMultiplier);
 
             if (vehicle.DriverHead != null)
             {
@@ -641,8 +967,22 @@ namespace TinyWrecks.Gameplay
                 return;
             }
 
+            if (ActiveRoundMutator == RoundMutator.TntAirdrop)
+            {
+                _airdropTimer -= Time.deltaTime;
+                if (_airdropTimer <= 0f)
+                {
+                    SpawnTntAirdrop();
+                    _airdropTimer = 4.5f;
+                }
+            }
+
+            float suddenDeathDelay = (IsMissions && CurrentMission.SuddenDeathDelayOverride > 0f)
+                ? CurrentMission.SuddenDeathDelayOverride
+                : matchConfig.suddenDeathDelaySeconds;
+
             RoundElapsed += Time.deltaTime;
-            if (RoundElapsed >= matchConfig.suddenDeathDelaySeconds)
+            if (RoundElapsed >= suddenDeathDelay)
             {
                 if (!IsSuddenDeath)
                 {
@@ -671,13 +1011,13 @@ namespace TinyWrecks.Gameplay
             State = MatchState.KnockoutSlowMo;
 
             int winnerIndex = victim.PlayerIndex == 0 ? 1 : 0;
-            if (IsKingOfTheHill)
+            if (IsSurvivalMode)
             {
                 if (winnerIndex == 0)
                 {
                     CurrentStreak++;
                     CurrentWave++;
-                    if (CurrentStreak > BestKothStreak)
+                    if (IsKingOfTheHill && CurrentStreak > BestKothStreak)
                     {
                         BestKothStreak = CurrentStreak;
                         _isNewKothRecord = true;
@@ -724,14 +1064,18 @@ namespace TinyWrecks.Gameplay
 
             if (hud != null)
             {
-                if (IsKingOfTheHill)
+                if (IsSurvivalMode)
                 {
-                    hud.UpdateKothStats(CurrentWave, CurrentStreak, BestKothStreak);
+                    hud.UpdateKothStats(
+                        CurrentWave,
+                        CurrentStreak,
+                        IsMissions ? CurrentMission.TargetCount : BestKothStreak,
+                        IsMissions);
                     hud.ShowRoundBanner(winnerIndex, CurrentStreak);
                 }
                 else
                 {
-                    hud.UpdateScores(P1Stars, P2Stars, winnerIndex);
+                    hud.UpdateScores(P1Stars, P2Stars, winnerIndex, GetCurrentTargetStars());
                     hud.ShowRoundBanner(winnerIndex);
                 }
             }
@@ -746,9 +1090,17 @@ namespace TinyWrecks.Gameplay
 
         private IEnumerator KnockoutSequenceRoutine(int winnerIndex)
         {
-            if (IsKingOfTheHill && winnerIndex == 0)
+            if (IsSurvivalMode && winnerIndex == 0)
             {
                 RestoreNormalTimeScale();
+                if (IsMissions && CurrentStreak >= CurrentMission.TargetCount)
+                {
+                    yield return null;
+                    HandleMissionOutcome(true);
+                    _roundTransitionRoutine = null;
+                    yield break;
+                }
+
                 const float kothWaveClearDelay = 0.55f;
                 float elapsed = 0f;
                 while (elapsed < kothWaveClearDelay)
@@ -757,7 +1109,7 @@ namespace TinyWrecks.Gameplay
                     yield return null;
                 }
 
-                SpawnNextKothWave();
+                SpawnNextSurvivalWave();
                 _roundTransitionRoutine = null;
                 yield break;
             }
@@ -765,7 +1117,7 @@ namespace TinyWrecks.Gameplay
             float slowMoScale = matchConfig != null ? matchConfig.koSlowMoTimeScale : 0.2f;
             float slowMoDuration = matchConfig != null ? matchConfig.koSlowMoDurationRealtime : 1.05f;
             float totalDelay = matchConfig != null ? matchConfig.roundRestartDelayRealtime : 1.25f;
-            int starsToWin = matchConfig != null ? matchConfig.starsToWin : 5;
+            int starsToWin = GetCurrentTargetStars();
 
             Time.timeScale = slowMoScale;
             Time.fixedDeltaTime = _baseFixedDeltaTime * slowMoScale;
@@ -787,11 +1139,26 @@ namespace TinyWrecks.Gameplay
                 yield return null;
             }
 
-            if (IsKingOfTheHill)
+            if (IsMissions)
+            {
+                if (IsSurvivalMode)
+                {
+                    HandleMissionOutcome(false);
+                }
+                else if (P1Stars >= starsToWin || P2Stars >= starsToWin)
+                {
+                    HandleMissionOutcome(P1Stars >= starsToWin);
+                }
+                else
+                {
+                    StartRound();
+                }
+            }
+            else if (IsKingOfTheHill)
             {
                 if (winnerIndex == 0)
                 {
-                    SpawnNextKothWave();
+                    SpawnNextSurvivalWave();
                 }
                 else
                 {
@@ -820,6 +1187,35 @@ namespace TinyWrecks.Gameplay
             }
 
             _roundTransitionRoutine = null;
+        }
+
+        private void HandleMissionOutcome(bool won)
+        {
+            State = MatchState.MatchOver;
+            bool unlockedDozerNow = false;
+            MissionDefinition mission = CurrentMission;
+            if (won)
+            {
+                int bit = 1 << Mathf.Clamp(_selectedMissionIndex, 0, 30);
+                MissionsCompletedMask |= bit;
+                PlayerPrefs.SetInt(MissionsMaskPrefKey, MissionsCompletedMask);
+
+                if (_selectedMissionIndex == MissionCatalog.MissionCount - 1 && !IsDozerUnlocked)
+                {
+                    IsDozerUnlocked = true;
+                    unlockedDozerNow = true;
+                    PlayerPrefs.SetInt(DozerUnlockedPrefKey, 1);
+                }
+
+                PlayerPrefs.Save();
+            }
+
+            ArcadeAudioManager.Instance?.PlayWinnerFanfare(won);
+            if (hud != null)
+            {
+                hud.HideRoundBanner();
+                hud.ShowMissionEndScreen(mission, won, unlockedDozerNow);
+            }
         }
 
         private void RestoreNormalTimeScale()

@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
   vehicleName: Monster Truck
   visualStyle: 1
+  requiresCampaignUnlock: 0
   chassisMass: 5.8
   chassisLinearDamping: 0.18
   chassisAngularDamping: 1.5
@@ -33,7 +34,7 @@ MonoBehaviour:
   suspensionDampingRatio: 0.44
   suspensionAngle: 90
   airPitchTorque: 84
-  groundedWheelieTorque: 1.6
+  groundedWheelieTorque: 90
   maxAngularSpeed: 250
   maxUpwardVelocity: 10.2
   headAngleLimit: 28
@@ -43,6 +44,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 20c0e95e746960b418fdcab4b1af1325, type: 2}
   - {fileID: 11400000, guid: e60de1cf91cb5c7429a22644e283d2be, type: 2}
   - {fileID: 11400000, guid: 3fbb31fbca38c484d9f4a95403b9fcaa, type: 2}
+  - {fileID: 11400000, guid: 863d1ddf22dc65a42a508fb6a4db1fc8, type: 2}
   counteredByVehicles:
   - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}
   - {fileID: 11400000, guid: 938ca53b8ee780d4987dc7ce084effe1, type: 2}

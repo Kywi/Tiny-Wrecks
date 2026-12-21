@@ -11,7 +11,8 @@ namespace TinyWrecks.Config
         StuntBike = 4,
         Forklift = 5,
         SchoolBus = 6,
-        ArmoredApc = 7
+        ArmoredApc = 7,
+        Dozer = 8
     }
 
     /// <summary>
@@ -25,6 +26,9 @@ namespace TinyWrecks.Config
         public string vehicleName = "Buggy";
 
         public VehicleVisualStyle visualStyle = VehicleVisualStyle.Buggy;
+
+        [Tooltip("If true, player must clear Mission #12 to select this vehicle outside campaign.")]
+        public bool requiresCampaignUnlock;
 
         [Min(0.1f)]
         public float chassisMass = 4.2f;

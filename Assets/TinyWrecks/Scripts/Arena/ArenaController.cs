@@ -35,10 +35,14 @@ namespace TinyWrecks.Arena
         [SerializeField] private Vector2 maxCenterBounds = new Vector2(3.2f, 2.4f);
 
         private float _currentLavaTopY;
+        private Collider2D[] _surfaceColliders;
+        private PhysicsMaterial2D[] _defaultSurfaceMaterials;
+        private PhysicsMaterial2D _iceMaterial;
 
         public string ArenaName => arenaName;
         public bool HasOpenDropEdges => hasOpenDropEdges;
         public float SafePlatformHalfWidth => safePlatformHalfWidth;
+        public bool IsBlackIceActive { get; private set; }
         public Transform SpawnPointP1 => spawnPointP1;
         public Transform SpawnPointP2 => spawnPointP2;
         public float CurrentLavaTopY => _currentLavaTopY;
@@ -47,10 +51,17 @@ namespace TinyWrecks.Arena
         public Vector2 MinCenterBounds => minCenterBounds;
         public Vector2 MaxCenterBounds => maxCenterBounds;
         public SpinningSawHazard[] Saws { get; private set; }
+        public ExplosiveHazard[] Mines { get; private set; }
+        public BreakableBridgeSegment[] BridgeSegments { get; private set; }
+        public HydraulicCrusherHazard[] Crushers { get; private set; }
 
         private void Awake()
         {
             Saws = GetComponentsInChildren<SpinningSawHazard>(true);
+            Mines = GetComponentsInChildren<ExplosiveHazard>(true);
+            BridgeSegments = GetComponentsInChildren<BreakableBridgeSegment>(true);
+            Crushers = GetComponentsInChildren<HydraulicCrusherHazard>(true);
+            CacheSurfaceMaterials();
             ResetLava();
         }
 
@@ -62,6 +73,99 @@ namespace TinyWrecks.Arena
             if (lavaTransform != null)
             {
                 lavaTransform.gameObject.SetActive(!hideLavaUntilSuddenDeath);
+            }
+
+            ResetArenaHazards();
+        }
+
+        public void ResetArenaHazards()
+        {
+            if (Mines != null)
+            {
+                for (int i = 0; i < Mines.Length; i++)
+                {
+                    if (Mines[i] != null)
+                    {
+                        Mines[i].ResetHazard();
+                    }
+                }
+            }
+
+            if (BridgeSegments != null)
+            {
+                for (int i = 0; i < BridgeSegments.Length; i++)
+                {
+                    if (BridgeSegments[i] != null)
+                    {
+                        BridgeSegments[i].ResetHazard();
+                    }
+                }
+            }
+
+            if (Crushers != null)
+            {
+                for (int i = 0; i < Crushers.Length; i++)
+                {
+                    if (Crushers[i] != null)
+                    {
+                        Crushers[i].ResetHazard();
+                    }
+                }
+            }
+        }
+
+        public void ApplyIceMutator(bool icy)
+        {
+            IsBlackIceActive = icy;
+            if (_surfaceColliders == null)
+            {
+                CacheSurfaceMaterials();
+            }
+
+            if (icy && _iceMaterial == null)
+            {
+                _iceMaterial = new PhysicsMaterial2D("BlackIceMat")
+                {
+                    friction = 0.04f,
+                    bounciness = 0.02f
+                };
+            }
+
+            for (int i = 0; i < _surfaceColliders.Length; i++)
+            {
+                Collider2D col = _surfaceColliders[i];
+                if (col == null)
+                {
+                    continue;
+                }
+
+                col.sharedMaterial = icy ? _iceMaterial : _defaultSurfaceMaterials[i];
+            }
+        }
+
+        private void CacheSurfaceMaterials()
+        {
+            Collider2D[] all = GetComponentsInChildren<Collider2D>(true);
+            int count = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && !all[i].isTrigger)
+                {
+                    count++;
+                }
+            }
+
+            _surfaceColliders = new Collider2D[count];
+            _defaultSurfaceMaterials = new PhysicsMaterial2D[count];
+            int idx = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != null && !all[i].isTrigger)
+                {
+                    _surfaceColliders[idx] = all[i];
+                    _defaultSurfaceMaterials[idx] = all[i].sharedMaterial;
+                    idx++;
+                }
             }
         }
 

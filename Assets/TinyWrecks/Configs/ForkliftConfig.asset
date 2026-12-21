@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
   vehicleName: Forklift
   visualStyle: 5
+  requiresCampaignUnlock: 0
   chassisMass: 5.4
   chassisLinearDamping: 0.2
   chassisAngularDamping: 1.6
@@ -33,7 +34,7 @@ MonoBehaviour:
   suspensionDampingRatio: 0.56
   suspensionAngle: 90
   airPitchTorque: 52
-  groundedWheelieTorque: 0.9
+  groundedWheelieTorque: 66
   maxAngularSpeed: 265
   maxUpwardVelocity: 10
   headAngleLimit: 24
@@ -42,6 +43,7 @@ MonoBehaviour:
   countersVehicles:
   - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}
   - {fileID: 11400000, guid: 5d2c661a2e017c547ae37d85290d438d, type: 2}
+  - {fileID: 11400000, guid: 863d1ddf22dc65a42a508fb6a4db1fc8, type: 2}
   counteredByVehicles:
   - {fileID: 11400000, guid: db3e39948dc6aa748842341e1408ec81, type: 2}
   - {fileID: 11400000, guid: 7d2202896ec37d34685ae53f2b9654c3, type: 2}

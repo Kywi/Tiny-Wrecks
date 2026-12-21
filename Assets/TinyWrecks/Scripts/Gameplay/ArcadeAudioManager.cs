@@ -11,7 +11,7 @@ namespace TinyWrecks.Gameplay
     public class ArcadeAudioManager : MonoBehaviour
     {
         private const int SampleRate = 44100;
-        private const int StyleCount = 8;
+        private const int StyleCount = 9;
         private const int SfxPoolSize = 5;
         private const string MutePrefKey = "TW_AudioMuted";
 
@@ -94,10 +94,13 @@ namespace TinyWrecks.Gameplay
         private AudioClip _victoryClip;
         private AudioClip _defeatClip;
         private AudioClip _clickClip;
+        private AudioClip _bridgeCrackClip;
+        private AudioClip _crusherSlamClip;
 
         private float _lastImpactTime;
         private float _lastSawTime;
         private float _lastSeverTime;
+        private float _lastBridgeCrackTime;
         private float _previewTimer = -1f;
         private VehicleVisualStyle _previewStyle;
 
@@ -304,6 +307,32 @@ namespace TinyWrecks.Gameplay
             }
 
             _stingerSource.PlayOneShot(_clickClip, 0.40f);
+        }
+
+        public void PlayBridgeCrack()
+        {
+            if (IsMuted || _bridgeCrackClip == null)
+            {
+                return;
+            }
+
+            if (Time.unscaledTime - _lastBridgeCrackTime < 0.08f)
+            {
+                return;
+            }
+
+            _lastBridgeCrackTime = Time.unscaledTime;
+            PlayOnSfxPool(_bridgeCrackClip, 0.70f, Random.Range(0.92f, 1.08f));
+        }
+
+        public void PlayCrusherSlam()
+        {
+            if (IsMuted || _crusherSlamClip == null)
+            {
+                return;
+            }
+
+            PlayOnSfxPool(_crusherSlamClip, 0.86f, Random.Range(0.95f, 1.04f));
         }
 
         private void CreateAudioVoices()
@@ -638,6 +667,25 @@ namespace TinyWrecks.Gameplay
                 ThrottleLpfHz = 3200f,
                 BaseVolume = 0.185f
             };
+
+            // 8: Wrecker Dozer — Heavy Low-RPM Bulldozer Diesel + Hydraulic Whine
+            _profiles[(int)VehicleVisualStyle.Dozer] = new EngineProfile
+            {
+                CrankHz = 11.5f,
+                CylinderGains = new[] { 1.00f, 0.92f, 0.88f, 0.98f, 0.86f, 0.94f },
+                PulseDecay = 5.4f,
+                ExhaustCutoffHz = 135f,
+                ExhaustQ = 3.0f,
+                SubWeight = 0.62f,
+                WhineGain = 0.18f,
+                WhineMultiplier = 16,
+                NoiseGain = 0.09f,
+                IdlePitch = 0.68f,
+                MaxPitch = 1.32f,
+                IdleLpfHz = 540f,
+                ThrottleLpfHz = 2700f,
+                BaseVolume = 0.195f
+            };
         }
 
         private void BuildProceduralClips()
@@ -663,6 +711,8 @@ namespace TinyWrecks.Gameplay
             _victoryClip = CreateFanfareClip("SFX_Victory", new[] { 261.63f, 329.63f, 392.00f, 523.25f }, 0.085f, 0.42f);
             _defeatClip = CreateFanfareClip("SFX_Defeat", new[] { 293.66f, 261.63f, 220.00f, 174.61f }, 0.10f, 0.44f);
             _clickClip = CreateClickClip();
+            _bridgeCrackClip = CreateBridgeCrackClip();
+            _crusherSlamClip = CreateCrusherSlamClip();
         }
 
         private static AudioClip CreateEngineClip(VehicleVisualStyle style, EngineProfile p)
@@ -1062,6 +1112,60 @@ namespace TinyWrecks.Gameplay
             }
 
             AudioClip clip = AudioClip.Create("SFX_UiClick", len, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateBridgeCrackClip()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.24f);
+            float[] data = new float[len];
+            uint seed = 0xA341316Cu;
+            SvfFilter snapFilter = new SvfFilter();
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = (float)i / SampleRate;
+                seed = seed * 1664525u + 1013904223u;
+                float noise = ((seed >> 8) / 8388608f) - 1f;
+
+                float hit1 = Mathf.Exp(-t * 36f);
+                float hit2 = t > 0.045f ? Mathf.Exp(-(t - 0.045f) * 28f) * 0.78f : 0f;
+                float snap = noise * (hit1 + hit2);
+                snapFilter.Step(snap, Mathf.Lerp(2100f, 550f, t / 0.24f), 2.2f);
+                float clank = Mathf.Sin(2f * Mathf.PI * 195f * t) * Mathf.Exp(-t * 22f) * 0.45f;
+                data[i] = SoftClip((snapFilter.Band * 0.72f + clank) * 0.95f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_BridgeCrack", len, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static AudioClip CreateCrusherSlamClip()
+        {
+            int len = Mathf.RoundToInt(SampleRate * 0.42f);
+            float[] data = new float[len];
+            uint seed = 0x27D4EB2Du;
+            SvfFilter thudFilter = new SvfFilter();
+            float phase = 0f;
+
+            for (int i = 0; i < len; i++)
+            {
+                float t = (float)i / SampleRate;
+                float u = (float)i / len;
+                seed = seed * 1664525u + 1013904223u;
+                float noise = ((seed >> 8) / 8388608f) - 1f;
+
+                float freq = Mathf.Lerp(155f, 38f, Mathf.Pow(u, 0.45f));
+                phase += freq / SampleRate;
+                float sub = Mathf.Sin(phase * 2f * Mathf.PI) * Mathf.Exp(-t * 8.5f);
+                float metalClang = Mathf.Sin(2f * Mathf.PI * 312f * t) * Mathf.Exp(-t * 19f) * 0.38f;
+                thudFilter.Step(noise * Mathf.Exp(-t * 14f), Mathf.Lerp(1400f, 180f, u), 1.8f);
+                data[i] = SoftClip((sub * 0.85f + thudFilter.Low * 0.65f + metalClang) * 0.92f);
+            }
+
+            AudioClip clip = AudioClip.Create("SFX_CrusherSlam", len, 1, SampleRate, false);
             clip.SetData(data, 0);
             return clip;
         }

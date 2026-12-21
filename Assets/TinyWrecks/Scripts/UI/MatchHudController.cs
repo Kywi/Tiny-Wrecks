@@ -20,6 +20,7 @@ namespace TinyWrecks.UI
         [SerializeField] private TMP_Text p1SubHintText;
         [SerializeField] private TMP_Text p2SubHintText;
         [SerializeField] private TMP_Text arenaTitleText;
+        [SerializeField] private TMP_Text activeMutatorBadgeText;
         [SerializeField] private UnityEngine.UI.Button inGameMenuButton;
         [SerializeField] private GameObject starsBoardRoot;
         [SerializeField] private GameObject kothStatsRoot;
@@ -39,19 +40,33 @@ namespace TinyWrecks.UI
         [SerializeField] private UnityEngine.UI.Button mode1PButton;
         [SerializeField] private UnityEngine.UI.Button mode2PButton;
         [SerializeField] private UnityEngine.UI.Button modeKothButton;
+        [SerializeField] private UnityEngine.UI.Button modeMissionsButton;
         [SerializeField] private UnityEngine.UI.Image mode1PBg;
         [SerializeField] private UnityEngine.UI.Image mode2PBg;
         [SerializeField] private UnityEngine.UI.Image modeKothBg;
+        [SerializeField] private UnityEngine.UI.Image modeMissionsBg;
+        [SerializeField] private GameObject standardSelectorsRoot;
         [SerializeField] private TMP_Text p1CarValueText;
         [SerializeField] private TMP_Text p2CarLabelText;
         [SerializeField] private TMP_Text p2CarValueText;
         [SerializeField] private TMP_Text arenaValueText;
+        [SerializeField] private TMP_Text mutatorValueText;
         [SerializeField] private UnityEngine.UI.Button p1CarPrevBtn;
         [SerializeField] private UnityEngine.UI.Button p1CarNextBtn;
         [SerializeField] private UnityEngine.UI.Button p2CarPrevBtn;
         [SerializeField] private UnityEngine.UI.Button p2CarNextBtn;
         [SerializeField] private UnityEngine.UI.Button arenaPrevBtn;
         [SerializeField] private UnityEngine.UI.Button arenaNextBtn;
+        [SerializeField] private UnityEngine.UI.Button mutatorPrevBtn;
+        [SerializeField] private UnityEngine.UI.Button mutatorNextBtn;
+        [SerializeField] private GameObject missionsPanelRoot;
+        [SerializeField] private UnityEngine.UI.Button[] missionSlotButtons;
+        [SerializeField] private UnityEngine.UI.Image[] missionSlotBgs;
+        [SerializeField] private TMP_Text[] missionSlotLabels;
+        [SerializeField] private TMP_Text missionBriefTitleText;
+        [SerializeField] private TMP_Text missionBriefDescText;
+        [SerializeField] private TMP_Text missionBriefMetaText;
+        [SerializeField] private TMP_Text campaignProgressText;
         [SerializeField] private UnityEngine.UI.Button startMatchButton;
         [SerializeField] private UnityEngine.UI.Button sfxToggleButton;
         [SerializeField] private TMP_Text sfxToggleLabel;
@@ -69,10 +84,14 @@ namespace TinyWrecks.UI
         private Action<int> _onCycleP1Car;
         private Action<int> _onCycleP2Car;
         private Action<int> _onCycleArena;
+        private Action<int> _onCycleMutator;
+        private Action<int> _onSelectMission;
         private Action _onStartMatchClicked;
         private Action _onSfxToggleClicked;
+        private UnityEngine.Events.UnityAction[] _missionClickCallbacks;
         private Coroutine _starPopRoutine;
         private GameMode _lastMode;
+        private bool _lastIsSurvival;
 
         private void Awake()
         {
@@ -82,14 +101,33 @@ namespace TinyWrecks.UI
             if (mode1PButton != null) mode1PButton.onClick.AddListener(HandleSelect1P);
             if (mode2PButton != null) mode2PButton.onClick.AddListener(HandleSelect2P);
             if (modeKothButton != null) modeKothButton.onClick.AddListener(HandleSelectKoth);
+            if (modeMissionsButton != null) modeMissionsButton.onClick.AddListener(HandleSelectMissions);
             if (p1CarPrevBtn != null) p1CarPrevBtn.onClick.AddListener(HandleP1Prev);
             if (p1CarNextBtn != null) p1CarNextBtn.onClick.AddListener(HandleP1Next);
             if (p2CarPrevBtn != null) p2CarPrevBtn.onClick.AddListener(HandleP2Prev);
             if (p2CarNextBtn != null) p2CarNextBtn.onClick.AddListener(HandleP2Next);
             if (arenaPrevBtn != null) arenaPrevBtn.onClick.AddListener(HandleArenaPrev);
             if (arenaNextBtn != null) arenaNextBtn.onClick.AddListener(HandleArenaNext);
+            if (mutatorPrevBtn != null) mutatorPrevBtn.onClick.AddListener(HandleMutatorPrev);
+            if (mutatorNextBtn != null) mutatorNextBtn.onClick.AddListener(HandleMutatorNext);
             if (startMatchButton != null) startMatchButton.onClick.AddListener(HandleStartMatch);
             if (sfxToggleButton != null) sfxToggleButton.onClick.AddListener(HandleSfxToggle);
+
+            if (missionSlotButtons != null && missionSlotButtons.Length > 0)
+            {
+                _missionClickCallbacks = new UnityEngine.Events.UnityAction[missionSlotButtons.Length];
+                for (int i = 0; i < missionSlotButtons.Length; i++)
+                {
+                    if (missionSlotButtons[i] == null)
+                    {
+                        continue;
+                    }
+
+                    int capturedIndex = i;
+                    _missionClickCallbacks[i] = () => HandleMissionSlotClicked(capturedIndex);
+                    missionSlotButtons[i].onClick.AddListener(_missionClickCallbacks[i]);
+                }
+            }
 
             SetSuddenDeathVisible(false);
             HideRoundBanner();
@@ -104,14 +142,28 @@ namespace TinyWrecks.UI
             if (mode1PButton != null) mode1PButton.onClick.RemoveListener(HandleSelect1P);
             if (mode2PButton != null) mode2PButton.onClick.RemoveListener(HandleSelect2P);
             if (modeKothButton != null) modeKothButton.onClick.RemoveListener(HandleSelectKoth);
+            if (modeMissionsButton != null) modeMissionsButton.onClick.RemoveListener(HandleSelectMissions);
             if (p1CarPrevBtn != null) p1CarPrevBtn.onClick.RemoveListener(HandleP1Prev);
             if (p1CarNextBtn != null) p1CarNextBtn.onClick.RemoveListener(HandleP1Next);
             if (p2CarPrevBtn != null) p2CarPrevBtn.onClick.RemoveListener(HandleP2Prev);
             if (p2CarNextBtn != null) p2CarNextBtn.onClick.RemoveListener(HandleP2Next);
             if (arenaPrevBtn != null) arenaPrevBtn.onClick.RemoveListener(HandleArenaPrev);
             if (arenaNextBtn != null) arenaNextBtn.onClick.RemoveListener(HandleArenaNext);
+            if (mutatorPrevBtn != null) mutatorPrevBtn.onClick.RemoveListener(HandleMutatorPrev);
+            if (mutatorNextBtn != null) mutatorNextBtn.onClick.RemoveListener(HandleMutatorNext);
             if (startMatchButton != null) startMatchButton.onClick.RemoveListener(HandleStartMatch);
             if (sfxToggleButton != null) sfxToggleButton.onClick.RemoveListener(HandleSfxToggle);
+
+            if (missionSlotButtons != null && _missionClickCallbacks != null)
+            {
+                for (int i = 0; i < missionSlotButtons.Length && i < _missionClickCallbacks.Length; i++)
+                {
+                    if (missionSlotButtons[i] != null && _missionClickCallbacks[i] != null)
+                    {
+                        missionSlotButtons[i].onClick.RemoveListener(_missionClickCallbacks[i]);
+                    }
+                }
+            }
         }
 
         private void Update()
@@ -131,6 +183,8 @@ namespace TinyWrecks.UI
             Action<int> onCycleP1Car,
             Action<int> onCycleP2Car,
             Action<int> onCycleArena,
+            Action<int> onCycleMutator,
+            Action<int> onSelectMission,
             Action onStartMatch,
             Action onSfxToggle)
         {
@@ -140,6 +194,8 @@ namespace TinyWrecks.UI
             _onCycleP1Car = onCycleP1Car;
             _onCycleP2Car = onCycleP2Car;
             _onCycleArena = onCycleArena;
+            _onCycleMutator = onCycleMutator;
+            _onSelectMission = onSelectMission;
             _onStartMatchClicked = onStartMatch;
             _onSfxToggleClicked = onSfxToggle;
         }
@@ -168,24 +224,23 @@ namespace TinyWrecks.UI
             string p2CarLabel,
             string arenaLabel,
             int bestKothStreak,
-            bool isMuted)
+            bool isMuted,
+            RoundMutator chaosMutator = RoundMutator.None,
+            int selectedMissionIndex = 0,
+            int missionsMask = 0,
+            bool isDozerUnlocked = false)
         {
-            if (mode1PBg != null)
-            {
-                mode1PBg.color = mode == GameMode.VsAi ? Palette.Player1Primary : Palette.UiButtonBg;
-            }
+            if (mode1PBg != null) mode1PBg.color = mode == GameMode.VsAi ? Palette.Player1Primary : Palette.UiButtonBg;
+            if (mode2PBg != null) mode2PBg.color = mode == GameMode.Local2P ? Palette.Player2Primary : Palette.UiButtonBg;
+            if (modeKothBg != null) modeKothBg.color = mode == GameMode.KingOfTheHill ? Palette.StarGold : Palette.UiButtonBg;
+            if (modeMissionsBg != null) modeMissionsBg.color = mode == GameMode.Missions ? new Color(0.24f, 0.72f, 0.39f, 1f) : Palette.UiButtonBg;
 
-            if (mode2PBg != null)
-            {
-                mode2PBg.color = mode == GameMode.Local2P ? Palette.Player2Primary : Palette.UiButtonBg;
-            }
-
-            if (modeKothBg != null)
-            {
-                modeKothBg.color = mode == GameMode.KingOfTheHill ? Palette.StarGold : Palette.UiButtonBg;
-            }
-
+            bool isMissions = mode == GameMode.Missions;
             bool isKoth = mode == GameMode.KingOfTheHill;
+
+            if (standardSelectorsRoot != null) standardSelectorsRoot.SetActive(!isMissions);
+            if (missionsPanelRoot != null) missionsPanelRoot.SetActive(isMissions);
+
             if (p1CarValueText != null) p1CarValueText.text = p1CarLabel;
             if (p2CarLabelText != null)
             {
@@ -197,11 +252,80 @@ namespace TinyWrecks.UI
                 p2CarValueText.text = isKoth ? $"{bestKothStreak} WINS" : p2CarLabel;
             }
 
-            if (p2CarPrevBtn != null) p2CarPrevBtn.interactable = !isKoth;
-            if (p2CarNextBtn != null) p2CarNextBtn.interactable = !isKoth;
+            if (p2CarPrevBtn != null) p2CarPrevBtn.interactable = !isKoth && !isMissions;
+            if (p2CarNextBtn != null) p2CarNextBtn.interactable = !isKoth && !isMissions;
 
             if (arenaValueText != null) arenaValueText.text = arenaLabel;
+            if (mutatorValueText != null) mutatorValueText.text = MissionCatalog.GetMutatorLabel(chaosMutator);
             if (sfxToggleLabel != null) sfxToggleLabel.text = isMuted ? "SFX: OFF" : "SFX: ON";
+
+            if (isMissions)
+            {
+                UpdateMissionPanel(selectedMissionIndex, missionsMask, isDozerUnlocked);
+            }
+        }
+
+        private void UpdateMissionPanel(int selectedMissionIndex, int missionsMask, bool isDozerUnlocked)
+        {
+            int clearedCount = 0;
+            for (int i = 0; i < MissionCatalog.MissionCount; i++)
+            {
+                bool cleared = (missionsMask & (1 << i)) != 0;
+                if (cleared)
+                {
+                    clearedCount++;
+                }
+
+                bool selected = i == selectedMissionIndex;
+                if (missionSlotBgs != null && i < missionSlotBgs.Length && missionSlotBgs[i] != null)
+                {
+                    if (selected)
+                    {
+                        missionSlotBgs[i].color = i == 11 ? Palette.LavaCore : Palette.StarGold;
+                    }
+                    else if (cleared)
+                    {
+                        missionSlotBgs[i].color = new Color(0.17f, 0.52f, 0.30f, 1f);
+                    }
+                    else
+                    {
+                        missionSlotBgs[i].color = i == 11 ? new Color(0.32f, 0.14f, 0.16f, 1f) : Palette.UiButtonBg;
+                    }
+                }
+
+                if (missionSlotLabels != null && i < missionSlotLabels.Length && missionSlotLabels[i] != null)
+                {
+                    string suffix = i == 11 ? " BOSS" : (cleared ? " OK" : "");
+                    missionSlotLabels[i].text = $"M{i + 1}{suffix}";
+                }
+            }
+
+            MissionDefinition mission = MissionCatalog.GetMission(selectedMissionIndex);
+            if (missionBriefTitleText != null)
+            {
+                missionBriefTitleText.text = $"#{mission.Number} {mission.Title}";
+            }
+
+            if (missionBriefDescText != null)
+            {
+                missionBriefDescText.text = mission.Briefing;
+            }
+
+            if (missionBriefMetaText != null)
+            {
+                string goalStr = mission.ObjectiveType == MissionObjectiveType.SurvivalWaves
+                    ? $"{mission.TargetCount} WAVES"
+                    : $"{mission.TargetCount} STARS";
+                string mutStr = MissionCatalog.GetMutatorLabel(mission.Mutator);
+                missionBriefMetaText.text = $"GOAL: {goalStr}   |   CHAOS: {mutStr}";
+            }
+
+            if (campaignProgressText != null)
+            {
+                campaignProgressText.text = isDozerUnlocked
+                    ? $"CLEARED {clearedCount}/12  |  DOZER UNLOCKED!"
+                    : $"CLEARED {clearedCount}/12  |  BEAT #12 FOR DOZER";
+            }
         }
 
         public void ConfigureMatchHud(
@@ -209,11 +333,15 @@ namespace TinyWrecks.UI
             string p1CarName,
             string p2CarName,
             string arenaName,
-            string botMoodLabel = "BOT")
+            string botMoodLabel = "BOT",
+            int targetStars = 5,
+            RoundMutator activeMutator = RoundMutator.None,
+            bool isSurvival = false,
+            string missionTitle = null)
         {
             _lastMode = mode;
+            _lastIsSurvival = isSurvival;
             bool isLocal2P = mode == GameMode.Local2P;
-            bool isKoth = mode == GameMode.KingOfTheHill;
             bool vsAi = !isLocal2P;
 
             if (p2TouchButtonsRoot != null)
@@ -223,17 +351,17 @@ namespace TinyWrecks.UI
 
             if (starsBoardRoot != null)
             {
-                starsBoardRoot.SetActive(!isKoth);
+                starsBoardRoot.SetActive(!isSurvival);
             }
 
             if (kothStatsRoot != null)
             {
-                kothStatsRoot.SetActive(isKoth);
+                kothStatsRoot.SetActive(isSurvival);
             }
 
             if (p2BadgeText != null)
             {
-                p2BadgeText.text = isKoth ? "WAVE" : (vsAi ? "AI" : "P2");
+                p2BadgeText.text = isSurvival ? "WAVE" : (vsAi ? "AI" : "P2");
             }
 
             if (p1SubHintText != null)
@@ -248,25 +376,44 @@ namespace TinyWrecks.UI
 
             if (arenaTitleText != null)
             {
-                arenaTitleText.text = arenaName.ToUpperInvariant();
+                arenaTitleText.text = string.IsNullOrEmpty(missionTitle)
+                    ? arenaName.ToUpperInvariant()
+                    : $"{missionTitle}  -  {arenaName.ToUpperInvariant()}";
             }
+
+            if (activeMutatorBadgeText != null)
+            {
+                bool showMutator = activeMutator != RoundMutator.None;
+                activeMutatorBadgeText.gameObject.SetActive(showMutator);
+                if (showMutator)
+                {
+                    activeMutatorBadgeText.text = $"CHAOS: {MissionCatalog.GetMutatorLabel(activeMutator)}";
+                }
+            }
+
+            UpdateStarRowVisibility(p1StarImages, targetStars);
+            UpdateStarRowVisibility(p2StarImages, targetStars);
         }
 
-        public void UpdateKothStats(int wave, int streak, int bestStreak)
+        public void UpdateKothStats(int wave, int streak, int bestOrGoal, bool isMissionSurvival = false)
         {
             if (kothWaveText != null)
             {
-                kothWaveText.text = $"WAVE #{wave}";
+                kothWaveText.text = isMissionSurvival ? $"WAVE #{wave} / {bestOrGoal}" : $"WAVE #{wave}";
             }
 
             if (kothStreakText != null)
             {
-                kothStreakText.text = $"STREAK: {streak}   BEST: {bestStreak}";
+                kothStreakText.text = isMissionSurvival
+                    ? $"CLEARED: {streak} / {bestOrGoal}"
+                    : $"STREAK: {streak}   BEST: {bestOrGoal}";
             }
         }
 
-        public void UpdateScores(int p1Stars, int p2Stars, int justScoredPlayer)
+        public void UpdateScores(int p1Stars, int p2Stars, int justScoredPlayer, int targetStars = 5)
         {
+            UpdateStarRowVisibility(p1StarImages, targetStars);
+            UpdateStarRowVisibility(p2StarImages, targetStars);
             UpdateStarRow(p1StarImages, p1Stars, justScoredPlayer == 0 ? p1Stars - 1 : -1);
             UpdateStarRow(p2StarImages, p2Stars, justScoredPlayer == 1 ? p2Stars - 1 : -1);
         }
@@ -287,7 +434,7 @@ namespace TinyWrecks.UI
             }
 
             string label;
-            if (_lastMode == GameMode.KingOfTheHill)
+            if (_lastIsSurvival)
             {
                 label = winnerIndex == 0
                     ? $"WAVE {kothStreak} CLEARED!"
@@ -355,6 +502,29 @@ namespace TinyWrecks.UI
             }
         }
 
+        public void ShowMissionEndScreen(MissionDefinition mission, bool won, bool unlockedDozerNow)
+        {
+            if (winnerPanel != null)
+            {
+                winnerPanel.SetActive(true);
+            }
+
+            if (winnerTitleText != null)
+            {
+                winnerTitleText.text = won
+                    ? $"MISSION #{mission.Number} CLEARED!"
+                    : $"MISSION #{mission.Number} FAILED!";
+                winnerTitleText.color = won ? Palette.StarGold : Palette.Player2Primary;
+            }
+
+            if (winnerScoreText != null)
+            {
+                winnerScoreText.text = unlockedDozerNow
+                    ? "REWARD UNLOCKED: WRECKER DOZER!"
+                    : (won ? $"{mission.Title}  -  COMPLETE!" : $"{mission.Title}  -  TRY AGAIN!");
+            }
+        }
+
         public void HideWinnerScreen()
         {
             if (winnerPanel != null)
@@ -368,14 +538,35 @@ namespace TinyWrecks.UI
         private void HandleSelect1P() { ArcadeAudioManager.Instance?.PlayUiClick(); _onModeSelected?.Invoke(GameMode.VsAi); }
         private void HandleSelect2P() { ArcadeAudioManager.Instance?.PlayUiClick(); _onModeSelected?.Invoke(GameMode.Local2P); }
         private void HandleSelectKoth() { ArcadeAudioManager.Instance?.PlayUiClick(); _onModeSelected?.Invoke(GameMode.KingOfTheHill); }
+        private void HandleSelectMissions() { ArcadeAudioManager.Instance?.PlayUiClick(); _onModeSelected?.Invoke(GameMode.Missions); }
         private void HandleP1Prev() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleP1Car?.Invoke(-1); }
         private void HandleP1Next() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleP1Car?.Invoke(1); }
         private void HandleP2Prev() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleP2Car?.Invoke(-1); }
         private void HandleP2Next() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleP2Car?.Invoke(1); }
         private void HandleArenaPrev() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleArena?.Invoke(-1); }
         private void HandleArenaNext() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleArena?.Invoke(1); }
+        private void HandleMutatorPrev() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleMutator?.Invoke(-1); }
+        private void HandleMutatorNext() { ArcadeAudioManager.Instance?.PlayUiClick(); _onCycleMutator?.Invoke(1); }
+        private void HandleMissionSlotClicked(int idx) { ArcadeAudioManager.Instance?.PlayUiClick(); _onSelectMission?.Invoke(idx); }
         private void HandleStartMatch() { ArcadeAudioManager.Instance?.PlayUiClick(); _onStartMatchClicked?.Invoke(); }
         private void HandleSfxToggle() => _onSfxToggleClicked?.Invoke();
+
+        private static void UpdateStarRowVisibility(UnityEngine.UI.Image[] stars, int targetStars)
+        {
+            if (stars == null)
+            {
+                return;
+            }
+
+            int clamped = Mathf.Clamp(targetStars, 1, stars.Length);
+            for (int i = 0; i < stars.Length; i++)
+            {
+                if (stars[i] != null)
+                {
+                    stars[i].gameObject.SetActive(i < clamped);
+                }
+            }
+        }
 
         private void UpdateStarRow(UnityEngine.UI.Image[] stars, int count, int popIndex)
         {

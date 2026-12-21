@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
   vehicleName: Formula Racer
   visualStyle: 2
+  requiresCampaignUnlock: 0
   chassisMass: 3.8
   chassisLinearDamping: 0.14
   chassisAngularDamping: 1.7
@@ -33,7 +34,7 @@ MonoBehaviour:
   suspensionDampingRatio: 0.55
   suspensionAngle: 90
   airPitchTorque: 70
-  groundedWheelieTorque: 1
+  groundedWheelieTorque: 2
   maxAngularSpeed: 370
   maxUpwardVelocity: 10.2
   headAngleLimit: 24

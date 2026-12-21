@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a4dd5c3b30eacd409e322fda21a545b, type: 3}
+  m_Name: DozerConfig
+  m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
+  vehicleName: Wrecker Dozer
+  visualStyle: 8
+  requiresCampaignUnlock: 1
+  chassisMass: 8.9
+  chassisLinearDamping: 0.17
+  chassisAngularDamping: 1.95
+  centerOfMassOffset: {x: 0.08, y: -0.38}
+  wheelMass: 1.55
+  wheelRadius: 0.48
+  headMass: 0.25
+  chassisSize: {x: 2.6, y: 0.78}
+  wheelBaseHalfWidth: 0.94
+  wheelMountY: -0.42
+  driverNeckOffset: {x: -0.26, y: 0.62}
+  headRadius: 0.28
+  maxWheelMotorSpeed: 880
+  wheelAcceleration: 2650
+  maxMotorTorque: 880
+  suspensionFrequency: 5.4
+  suspensionDampingRatio: 0.56
+  suspensionAngle: 90
+  airPitchTorque: 58
+  groundedWheelieTorque: 128
+  maxAngularSpeed: 145
+  maxUpwardVelocity: 9.5
+  headAngleLimit: 24
+  headWobbleFrequency: 3.1
+  headWobbleDampingRatio: 0.9
+  countersVehicles:
+  - {fileID: 11400000, guid: 7d2202896ec37d34685ae53f2b9654c3, type: 2}
+  - {fileID: 11400000, guid: 938ca53b8ee780d4987dc7ce084effe1, type: 2}
+  - {fileID: 11400000, guid: 5d2c661a2e017c547ae37d85290d438d, type: 2}
+  - {fileID: 11400000, guid: 20c0e95e746960b418fdcab4b1af1325, type: 2}
+  counteredByVehicles:
+  - {fileID: 11400000, guid: 3fbb31fbca38c484d9f4a95403b9fcaa, type: 2}
+  - {fileID: 11400000, guid: db3e39948dc6aa748842341e1408ec81, type: 2}
+  bodyPaintSprite: {fileID: 21300000, guid: 00d12a67fa5305840822df586a4aa88a, type: 3}
+  bodyDetailSprite: {fileID: 21300000, guid: a3f03daf4dc920144bc2e058a8744b4e, type: 3}
+  brokenBodyDetailSprite: {fileID: 21300000, guid: f0005cc8f64cfe4458ff58babd3d2533, type: 3}
+  wheelSprite: {fileID: 21300000, guid: 31fe748232604a04c8e4b77c524049c7, type: 3}
+  severedWedgeSprite: {fileID: 21300000, guid: 7ec5627c6decb984b9fd7eddb10499aa, type: 3}
+  bodyVisualOffset: {x: 0.08, y: 0.12}
+  hasFrontWedgeCollider: 1
+  frontWedgePoints:
+  - {x: 1.22, y: -0.42}
+  - {x: 1.62, y: -0.34}
+  - {x: 1.56, y: 0.24}
+  - {x: 1.22, y: 0.2}

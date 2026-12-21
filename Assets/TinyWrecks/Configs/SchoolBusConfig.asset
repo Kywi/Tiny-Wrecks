@@ -14,6 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.VehicleConfig
   vehicleName: Battle Bus
   visualStyle: 6
+  requiresCampaignUnlock: 0
   chassisMass: 8.4
   chassisLinearDamping: 0.18
   chassisAngularDamping: 1.9
@@ -33,7 +34,7 @@ MonoBehaviour:
   suspensionDampingRatio: 0.5
   suspensionAngle: 90
   airPitchTorque: 70
-  groundedWheelieTorque: 1
+  groundedWheelieTorque: 4
   maxAngularSpeed: 120
   maxUpwardVelocity: 9.4
   headAngleLimit: 25
@@ -46,6 +47,7 @@ MonoBehaviour:
   counteredByVehicles:
   - {fileID: 11400000, guid: 1500861d0c8758243a69f505e36b11f1, type: 2}
   - {fileID: 11400000, guid: 5d2c661a2e017c547ae37d85290d438d, type: 2}
+  - {fileID: 11400000, guid: 863d1ddf22dc65a42a508fb6a4db1fc8, type: 2}
   bodyPaintSprite: {fileID: 21300000, guid: 3b7e0671d277c254d81bac226a71fb99, type: 3}
   bodyDetailSprite: {fileID: 21300000, guid: 93fa7770b518aa54eb6209fe2bce32d3, type: 3}
   brokenBodyDetailSprite: {fileID: 0}
