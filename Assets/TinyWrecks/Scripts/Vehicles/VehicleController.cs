@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using TinyWrecks.Config;
 using TinyWrecks.Gameplay;
 using TinyWrecks.Input;
@@ -56,21 +57,27 @@ namespace TinyWrecks.Vehicles
         private bool _wasFrontGrounded;
         private float _peelDustTimer;
         private float _scrapeSparkTimer;
+        private float _nitroFlameTimer;
+        private float _damageSmokeTimer;
         private float _airborneTimer;
         private float _scaleMultiplier = 1f;
         private float _motorMultiplier = 1f;
         private float _wheelieSnapTimer;
+        private float _wheelieSnapCooldown;
+        private bool _wasThrottleHeld;
         private float _lastDriveSign;
         private float _lastDriveTime;
         private GameObject _severedWedgeInstance;
         private Coroutine _flashRoutine;
 
         public int PlayerIndex { get; private set; }
+        public int TeamId { get; private set; }
         public int FacingDirection { get; private set; } = 1;
         public bool IsDead { get; private set; }
         public bool IsRearWheelAttached { get; private set; } = true;
         public bool IsFrontWheelAttached { get; private set; } = true;
         public bool IsFrontWedgeAttached { get; private set; }
+        public bool IsDamaged => !IsDead && (!IsRearWheelAttached || !IsFrontWheelAttached || (config != null && config.hasFrontWedgeCollider && !IsFrontWedgeAttached));
         public PolygonCollider2D FrontWedgeCollider => frontWedgeCollider;
         public bool IsGrounded =>
             IsWheelGrounded(rearWheelRb) ||
@@ -104,10 +111,13 @@ namespace TinyWrecks.Vehicles
             float motorMultiplier = 1f)
         {
             PlayerIndex = playerIndex;
+            TeamId = playerIndex == 0 ? 0 : 1;
             FacingDirection = facingDirection >= 0 ? 1 : -1;
             _scaleMultiplier = Mathf.Clamp(scaleMultiplier, 0.5f, 2.2f);
             _motorMultiplier = Mathf.Clamp(motorMultiplier, 0.5f, 2.2f);
             _wheelieSnapTimer = 0f;
+            _wheelieSnapCooldown = 0f;
+            _wasThrottleHeld = false;
             _lastDriveSign = 0f;
             _lastDriveTime = -10f;
             IsDead = false;
@@ -178,6 +188,8 @@ namespace TinyWrecks.Vehicles
             _wasFrontGrounded = false;
             _peelDustTimer = 0f;
             _scrapeSparkTimer = 0f;
+            _nitroFlameTimer = 0f;
+            _damageSmokeTimer = 0f;
             _airborneTimer = 0f;
         }
 
@@ -210,6 +222,12 @@ namespace TinyWrecks.Vehicles
 
             ArenaVfxManager.Instance?.EmitSparks(hitPoint, impactSpeed >= 8.5f ? 11 : 5);
             ArcadeAudioManager.Instance?.PlayImpact(Mathf.InverseLerp(3.2f, 14f, impactSpeed));
+
+            VehicleController otherVehicle = collision.collider.GetComponentInParent<VehicleController>();
+            if (otherVehicle != null && otherVehicle != this && impactSpeed >= 9.5f)
+            {
+                MatchManager.Instance?.TriggerHitStop(0.036f, 0.16f);
+            }
         }
 
         public void ApplyOneWheelMutator()
@@ -286,6 +304,13 @@ namespace TinyWrecks.Vehicles
                 chassisRb.AddForce((-launchDir * 4.5f + Vector2.up * 2.2f), ForceMode2D.Impulse);
             }
 
+            MatchManager.Instance?.TriggerHitStop(0.048f, 0.24f);
+            if (_flashRoutine != null)
+            {
+                StopCoroutine(_flashRoutine);
+            }
+
+            _flashRoutine = StartCoroutine(HitFlashRoutine());
             return true;
         }
 
@@ -343,10 +368,17 @@ namespace TinyWrecks.Vehicles
                 chassisRb.AddForce((-launchDir * 5.0f + Vector2.up * 2.0f), ForceMode2D.Impulse);
             }
 
+            MatchManager.Instance?.TriggerHitStop(0.048f, 0.24f);
+            if (_flashRoutine != null)
+            {
+                StopCoroutine(_flashRoutine);
+            }
+
+            _flashRoutine = StartCoroutine(HitFlashRoutine());
             return true;
         }
 
-        public void ExplodeAndWreck(Vector2 impactPoint)
+        public void ExplodeAndWreck(Vector2 impactPoint, KnockoutCause cause = KnockoutCause.Impact)
         {
             if (IsDead)
             {
@@ -374,7 +406,14 @@ namespace TinyWrecks.Vehicles
                 driverHead.SetWreckedVisual(true);
             }
 
-            ArcadeAudioManager.Instance?.PlayKoExplosion();
+            if (cause == KnockoutCause.Explosive)
+            {
+                ArcadeAudioManager.Instance?.PlayKoExplosion();
+            }
+            else
+            {
+                ArcadeAudioManager.Instance?.PlayHeadKnockout();
+            }
 
             if (bodyPaintRenderer != null)
             {
@@ -399,7 +438,48 @@ namespace TinyWrecks.Vehicles
 
             _flashRoutine = StartCoroutine(HitFlashRoutine());
 
-            // Scatter chassis and wheels upward/outward from the KO point for dramatic slow-mo wreckage.
+            // Launch the detached helmet upward & spinning away from the hit point.
+            if (headRb != null)
+            {
+                headRb.gravityScale = 1.0f;
+                headRb.angularDamping = 0.35f;
+                headRb.linearDamping = 0.08f;
+
+                Vector2 away = headRb.position - impactPoint;
+                Vector2 headLaunchDir = away.sqrMagnitude > 0.02f
+                    ? (away.normalized + Vector2.up * 1.15f).normalized
+                    : new Vector2(-FacingDirection * 0.45f, 1f).normalized;
+                headRb.linearVelocity = Vector2.zero;
+                headRb.AddForce(headLaunchDir * (headRb.mass * 10.5f), ForceMode2D.Impulse);
+                headRb.angularVelocity = -FacingDirection * Random.Range(420f, 680f);
+            }
+
+            // Break apart both wheels and hide suspension struts so lines never stretch across the arena.
+            IsRearWheelAttached = false;
+            IsFrontWheelAttached = false;
+            if (rearWheelJoint != null)
+            {
+                rearWheelJoint.useMotor = false;
+                rearWheelJoint.enabled = false;
+            }
+
+            if (frontWheelJoint != null)
+            {
+                frontWheelJoint.useMotor = false;
+                frontWheelJoint.enabled = false;
+            }
+
+            if (rearStrutVisual != null)
+            {
+                rearStrutVisual.gameObject.SetActive(false);
+            }
+
+            if (frontStrutVisual != null)
+            {
+                frontStrutVisual.gameObject.SetActive(false);
+            }
+
+            // Scatter chassis and detached wheels upward/outward for crisp slow-mo wreckage.
             if (chassisRb != null)
             {
                 Vector2 blastDir = ((Vector2)chassisRb.position - impactPoint);
@@ -409,18 +489,20 @@ namespace TinyWrecks.Vehicles
                 }
 
                 blastDir = (blastDir.normalized + Vector2.up * 0.9f).normalized;
-                chassisRb.AddForce(blastDir * 26f, ForceMode2D.Impulse);
-                chassisRb.AddTorque(-FacingDirection * 14f, ForceMode2D.Impulse);
+                chassisRb.AddForce(blastDir * 18f, ForceMode2D.Impulse);
+                chassisRb.AddTorque(-FacingDirection * 12f, ForceMode2D.Impulse);
             }
 
             if (rearWheelRb != null)
             {
-                rearWheelRb.AddForce(new Vector2(-FacingDirection * 5f, 10f), ForceMode2D.Impulse);
+                rearWheelRb.AddForce(new Vector2(-FacingDirection * 6.5f - 2.0f, 9.5f), ForceMode2D.Impulse);
+                rearWheelRb.angularVelocity = Random.Range(320f, 540f);
             }
 
             if (frontWheelRb != null)
             {
-                frontWheelRb.AddForce(new Vector2(FacingDirection * 5f, 10f), ForceMode2D.Impulse);
+                frontWheelRb.AddForce(new Vector2(FacingDirection * 6.5f + 2.0f, 10.5f), ForceMode2D.Impulse);
+                frontWheelRb.angularVelocity = -Random.Range(320f, 540f);
             }
         }
 
@@ -451,9 +533,23 @@ namespace TinyWrecks.Vehicles
                 }
 
                 _peelDustTimer -= Time.fixedDeltaTime;
+                bool isIce = ArenaVfxManager.Instance.IsIceSurface;
                 if (anyWheelGrounded && Mathf.Abs(_currentInput.Axis) > 0.1f && _peelDustTimer <= 0f)
                 {
-                    if (Mathf.Abs(chassisRb.linearVelocity.x) < 4.5f)
+                    float speedX = Mathf.Abs(chassisRb.linearVelocity.x);
+                    if (isIce && speedX > 1.5f)
+                    {
+                        Rigidbody2D sprayWheel = rearGrounded ? rearWheelRb : frontWheelRb;
+                        if (sprayWheel != null)
+                        {
+                            ArenaVfxManager.Instance.EmitIceSpray(
+                                sprayWheel.position + Vector2.down * (config.wheelRadius * 0.8f),
+                                5);
+                        }
+
+                        _peelDustTimer = 0.08f;
+                    }
+                    else if (speedX < 4.5f)
                     {
                         Rigidbody2D dustWheel = rearGrounded ? rearWheelRb : frontWheelRb;
                         if (dustWheel != null)
@@ -462,9 +558,13 @@ namespace TinyWrecks.Vehicles
                                 dustWheel.position + Vector2.down * (config.wheelRadius * 0.8f),
                                 3);
                         }
-                    }
 
-                    _peelDustTimer = 0.12f;
+                        _peelDustTimer = isIce ? 0.08f : 0.12f;
+                    }
+                    else
+                    {
+                        _peelDustTimer = 0.12f;
+                    }
                 }
 
                 _scrapeSparkTimer -= Time.fixedDeltaTime;
@@ -474,6 +574,27 @@ namespace TinyWrecks.Vehicles
                         chassisRb.position + Vector2.down * (config.chassisSize.y * 0.42f),
                         4);
                     _scrapeSparkTimer = 0.09f;
+                }
+
+                _nitroFlameTimer -= Time.fixedDeltaTime;
+                if (ArenaVfxManager.Instance.IsNitroActive && HasThrottle && _nitroFlameTimer <= 0f)
+                {
+                    Vector2 exhaustPos = chassisRb.transform.TransformPoint(new Vector3(-FacingDirection * config.chassisSize.x * 0.48f, 0.02f, 0f));
+                    Vector2 exhaustDir = -(Vector2)(chassisRb.transform.right * FacingDirection);
+                    ArenaVfxManager.Instance.EmitNitroFlame(exhaustPos, exhaustDir, 2);
+                    _nitroFlameTimer = 0.035f;
+                }
+
+                _damageSmokeTimer -= Time.fixedDeltaTime;
+                if (IsDamaged && _damageSmokeTimer <= 0f)
+                {
+                    ArenaVfxManager.Instance.EmitDamageSmoke(chassisRb.position + Vector2.up * 0.15f, 1);
+                    if (Random.value < 0.25f)
+                    {
+                        ArenaVfxManager.Instance.EmitSparks(chassisRb.position + Vector2.up * 0.08f, 2);
+                    }
+
+                    _damageSmokeTimer = 0.11f;
                 }
             }
 
@@ -490,38 +611,82 @@ namespace TinyWrecks.Vehicles
 
             float axis = _currentInput.Axis;
 
-            if (_wheelieSnapTimer > 0f)
+            if (trueAirborne)
+            {
+                _wheelieSnapTimer = 0f;
+            }
+            else if (_wheelieSnapTimer > 0f)
             {
                 _wheelieSnapTimer = Mathf.Max(0f, _wheelieSnapTimer - Time.fixedDeltaTime);
             }
 
-            if (Mathf.Abs(axis) > 0.05f)
+            if (_wheelieSnapCooldown > 0f)
+            {
+                _wheelieSnapCooldown = Mathf.Max(0f, _wheelieSnapCooldown - Time.fixedDeltaTime);
+            }
+
+            bool throttleHeld = Mathf.Abs(axis) > 0.05f;
+            if (throttleHeld && !trueAirborne && anyWheelGrounded)
             {
                 float driveSign = Mathf.Sign(axis);
-                bool rapidReversal = _lastDriveSign != 0f && driveSign != _lastDriveSign && (Time.time - _lastDriveTime) < 0.40f;
-                bool opposingMomentum = chassisRb.linearVelocity.x * axis < -0.65f;
-                if (rapidReversal || opposingMomentum)
+                bool rapidReversal = _lastDriveSign != 0f &&
+                                     driveSign != _lastDriveSign &&
+                                     (Time.time - _lastDriveTime) < 0.34f &&
+                                     _wheelieSnapCooldown <= 0f;
+                bool lowSpeedRockLaunch = chassisRb.linearVelocity.x * driveSign > -3.5f;
+                if (rapidReversal && lowSpeedRockLaunch)
                 {
-                    _wheelieSnapTimer = 0.34f;
+                    _wheelieSnapTimer = 0.28f;
+                    _wheelieSnapCooldown = 0.60f;
                 }
 
                 _lastDriveSign = driveSign;
                 _lastDriveTime = Time.time;
             }
 
+            bool isIntentionalWheelieSnap = _wheelieSnapTimer > 0f;
+            bool activelyBraking = !trueAirborne && anyWheelGrounded && !isIntentionalWheelieSnap &&
+                                   Mathf.Abs(axis) > 0.05f &&
+                                   chassisRb.linearVelocity.x * axis < -1.25f;
+
             // 1. Progressive wheel drive motor
             if (Mathf.Abs(axis) > 0.01f)
             {
-                float targetSpeed = axis * wheelMotorSign * config.maxWheelMotorSpeed * _motorMultiplier;
-                float accel = (config.wheelAcceleration > 0f ? config.wheelAcceleration : 3200f) * _motorMultiplier;
-                _currentMotorSpeed = Mathf.MoveTowards(_currentMotorSpeed, targetSpeed, accel * Time.fixedDeltaTime);
-                SetWheelMotors(_currentMotorSpeed, true);
+                float maxSpeed = config.maxWheelMotorSpeed * _motorMultiplier;
+                if (!_wasThrottleHeld && throttleHeld && anyWheelGrounded)
+                {
+                    float avgWheelSpin = 0f;
+                    int wheelCount = 0;
+                    if (rearWheelRb != null && IsRearWheelAttached) { avgWheelSpin += rearWheelRb.angularVelocity; wheelCount++; }
+                    if (frontWheelRb != null && IsFrontWheelAttached) { avgWheelSpin += frontWheelRb.angularVelocity; wheelCount++; }
+                    if (wheelCount > 0)
+                    {
+                        _currentMotorSpeed = Mathf.Clamp(avgWheelSpin / wheelCount, -maxSpeed, maxSpeed);
+                    }
+                }
+
+                if (activelyBraking)
+                {
+                    float brakeDecel = (config.wheelAcceleration > 0f ? config.wheelAcceleration : 3200f) * 1.40f * _motorMultiplier;
+                    _currentMotorSpeed = Mathf.MoveTowards(_currentMotorSpeed, 0f, brakeDecel * Time.fixedDeltaTime);
+                    float brakeTorqueScale = Mathf.Clamp(0.65f + (config.chassisMass - 4.2f) * 0.09f, 0.65f, 0.96f);
+                    SetWheelMotors(_currentMotorSpeed, true, brakeTorqueScale);
+                }
+                else
+                {
+                    float targetSpeed = axis * wheelMotorSign * maxSpeed;
+                    float accel = (config.wheelAcceleration > 0f ? config.wheelAcceleration : 3200f) * _motorMultiplier;
+                    _currentMotorSpeed = Mathf.MoveTowards(_currentMotorSpeed, targetSpeed, accel * Time.fixedDeltaTime);
+                    SetWheelMotors(_currentMotorSpeed, true, 1f);
+                }
             }
             else
             {
                 _currentMotorSpeed = Mathf.MoveTowards(_currentMotorSpeed, 0f, 2400f * Time.fixedDeltaTime);
                 SetWheelMotors(0f, false);
             }
+
+            _wasThrottleHeld = throttleHeld;
 
             // 2. Mass-scaled air pitch rotation & active 1-wheel / 0-wheel stabilizer
             if (Mathf.Abs(axis) > 0.01f)
@@ -563,9 +728,20 @@ namespace TinyWrecks.Vehicles
                         chassisRb.AddTorque(axis * GetEffectiveAirPitchTorque(axis), ForceMode2D.Force);
                     }
                 }
+                else if (!trueAirborne)
+                {
+                    if (isIntentionalWheelieSnap && belowMaxSpin)
+                    {
+                        float torque = GetGroundedWheelieTorque(axis);
+                        if (torque > 0f)
+                        {
+                            chassisRb.AddTorque(axis * torque, ForceMode2D.Force);
+                        }
+                    }
+                }
                 else if (belowMaxSpin)
                 {
-                    float torque = !trueAirborne ? GetGroundedWheelieTorque(axis) : GetEffectiveAirPitchTorque(axis);
+                    float torque = GetEffectiveAirPitchTorque(axis);
                     chassisRb.AddTorque(axis * torque, ForceMode2D.Force);
                 }
             }
@@ -589,9 +765,14 @@ namespace TinyWrecks.Vehicles
                 return 0f;
             }
 
+            if (_wheelieSnapTimer <= 0f || chassisRb.linearVelocity.y > 2.0f)
+            {
+                return 0f;
+            }
+
             float currentAngle = Mathf.DeltaAngle(0f, chassisRb.rotation);
             float signedLeadTilt = currentAngle * Mathf.Sign(axis);
-            float angleEnvelope = Mathf.Clamp01((42f - signedLeadTilt) / 14f);
+            float angleEnvelope = Mathf.Clamp01((25f - signedLeadTilt) / 10f);
 
             float forkliftForwardPenalty = 1f;
             if (config.visualStyle == VehicleVisualStyle.Forklift &&
@@ -601,7 +782,7 @@ namespace TinyWrecks.Vehicles
                 forkliftForwardPenalty = 0.15f;
             }
 
-            float snapMult = _wheelieSnapTimer > 0f ? 2.50f : 0.42f;
+            float snapMult = 1.80f;
             float scaleTorque = _scaleMultiplier * _scaleMultiplier * _scaleMultiplier;
             float gravScale = Mathf.Clamp(Mathf.Abs(Physics2D.gravity.y) / 12.5f, 0.45f, 1.15f);
             return config.groundedWheelieTorque * snapMult * angleEnvelope * forkliftForwardPenalty * scaleTorque * gravScale;
@@ -682,11 +863,11 @@ namespace TinyWrecks.Vehicles
             return false;
         }
 
-        private void SetWheelMotors(float motorSpeed, bool enabled)
+        private void SetWheelMotors(float motorSpeed, bool enabled, float torqueScale = 1f)
         {
             bool singleWheelLeft = IsRearWheelAttached ^ IsFrontWheelAttached;
             float baseTorque = singleWheelLeft ? config.maxMotorTorque * 1.45f : config.maxMotorTorque;
-            float motorTorque = baseTorque * (_scaleMultiplier * _scaleMultiplier) * _motorMultiplier;
+            float motorTorque = baseTorque * (_scaleMultiplier * _scaleMultiplier) * _motorMultiplier * torqueScale;
 
             if (rearWheelJoint != null && IsRearWheelAttached && rearWheelJoint.enabled)
             {
@@ -1119,6 +1300,78 @@ namespace TinyWrecks.Vehicles
                     }
                 }
             }
+        }
+
+        public void ApplyCustomTeamColor(Color primaryColor)
+        {
+            if (bodyPaintRenderer != null)
+            {
+                bodyPaintRenderer.color = primaryColor;
+            }
+
+            if (primaryTintRenderers != null)
+            {
+                foreach (SpriteRenderer sr in primaryTintRenderers)
+                {
+                    if (sr != null)
+                    {
+                        sr.color = primaryColor;
+                    }
+                }
+            }
+        }
+
+        public List<GameObject> ExtractInteractiveWheelDebris()
+        {
+            List<GameObject> debris = new List<GameObject>(3);
+            DetachWheelAsDebris(rearWheelRb, debris);
+            rearWheelRb = null;
+            DetachWheelAsDebris(frontWheelRb, debris);
+            frontWheelRb = null;
+
+            if (_severedWedgeInstance != null)
+            {
+                _severedWedgeInstance.transform.SetParent(null, true);
+                if (_severedWedgeInstance.GetComponent<KothDebrisPart>() == null)
+                {
+                    _severedWedgeInstance.AddComponent<KothDebrisPart>();
+                }
+
+                debris.Add(_severedWedgeInstance);
+                _severedWedgeInstance = null;
+            }
+
+            return debris;
+        }
+
+        private static void DetachWheelAsDebris(Rigidbody2D wheelRb, List<GameObject> debris)
+        {
+            if (wheelRb == null)
+            {
+                return;
+            }
+
+            wheelRb.transform.SetParent(null, true);
+            wheelRb.bodyType = RigidbodyType2D.Dynamic;
+            wheelRb.linearDamping = 0.25f;
+            wheelRb.angularDamping = 0.45f;
+
+            if (wheelRb.GetComponent<KothDebrisPart>() == null)
+            {
+                wheelRb.gameObject.AddComponent<KothDebrisPart>();
+            }
+
+            SpriteRenderer[] srs = wheelRb.GetComponentsInChildren<SpriteRenderer>(true);
+            for (int i = 0; i < srs.Length; i++)
+            {
+                if (srs[i] != null)
+                {
+                    Color c = srs[i].color;
+                    srs[i].color = new Color(c.r * 0.82f, c.g * 0.82f, c.b * 0.82f, c.a);
+                }
+            }
+
+            debris.Add(wheelRb.gameObject);
         }
 
         private void ApplyTeamVisuals()

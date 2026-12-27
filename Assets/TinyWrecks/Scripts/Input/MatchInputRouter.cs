@@ -60,6 +60,20 @@ namespace TinyWrecks.Input
             _overrideActive[playerIndex] = true;
             _overrideLeft[playerIndex] = left;
             _overrideRight[playerIndex] = right;
+            PlayerInputFrame frame = new PlayerInputFrame
+            {
+                Left = left,
+                Right = right,
+                Axis = ResolveAxis(playerIndex, left, right)
+            };
+            if (playerIndex == 0)
+            {
+                P1Input = frame;
+            }
+            else
+            {
+                P2Input = frame;
+            }
         }
 
         public void ClearOverrides()
@@ -70,6 +84,10 @@ namespace TinyWrecks.Input
             _overrideRight[0] = false;
             _overrideLeft[1] = false;
             _overrideRight[1] = false;
+            P1Input = default;
+            P2Input = default;
+            _prevLeft[0] = _prevRight[0] = _prevLeft[1] = _prevRight[1] = false;
+            _lastAxis[0] = _lastAxis[1] = 0f;
         }
 
         private void Update()

@@ -619,7 +619,7 @@ Transform:
   m_GameObject: {fileID: 1453076743085506903}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 4.86, z: 0}
+  m_LocalPosition: {x: 0, y: 4.96, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -674,12 +674,12 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 16
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 21300000, guid: 19943c7ca3c1479478a5d943a1d24ada, type: 3}
+  m_Sprite: {fileID: 21300000, guid: ea338f00a5fdf5247ba7b65d7fd973eb, type: 3}
   m_Color: {r: 1, g: 0.6901961, b: 0.12156863, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 2
-  m_Size: {x: 22, y: 0.28}
+  m_Size: {x: 34, y: 0.78}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -1321,8 +1321,9 @@ MonoBehaviour:
   lavaHalfHeight: 5
   hiddenLavaTopY: -4.2
   hideLavaUntilSuddenDeath: 1
-  liquidCoreColor: {r: 1, g: 0.3019608, b: 0.078431375, a: 0.9}
+  liquidCoreColor: {r: 1, g: 0.3019608, b: 0.078431375, a: 0.92}
   liquidCrustColor: {r: 1, g: 0.6901961, b: 0.12156863, a: 1}
+  liquidGlowSprite: {fileID: 21300000, guid: fe7448042bc8b7042855156dbba1de03, type: 3}
   minOrthoSize: 5.8
   maxOrthoSize: 7.8
   minCenterBounds: {x: -3.2, y: -0.6}
@@ -1552,11 +1553,11 @@ SpriteRenderer:
   m_SortingOrder: 15
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 19943c7ca3c1479478a5d943a1d24ada, type: 3}
-  m_Color: {r: 1, g: 0.3019608, b: 0.078431375, a: 0.9}
+  m_Color: {r: 1, g: 0.3019608, b: 0.078431375, a: 0.92}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 2
-  m_Size: {x: 22, y: 10}
+  m_Size: {x: 32, y: 10}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1

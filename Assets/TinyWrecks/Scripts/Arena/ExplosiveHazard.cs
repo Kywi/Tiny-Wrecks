@@ -176,7 +176,7 @@ namespace TinyWrecks.Arena
                     float headDist = Vector2.Distance(origin, head.transform.position);
                     if (headDist <= lethalHeadRadius)
                     {
-                        head.ForceTriggerKnockout(origin);
+                        head.ForceTriggerKnockout(origin, KnockoutCause.Explosive);
                     }
 
                     continue;

@@ -6,6 +6,13 @@ using UnityEngine;
 
 namespace TinyWrecks.Gameplay
 {
+    public enum AiDifficulty
+    {
+        Easy = 0,
+        Normal = 1,
+        Hard = 2
+    }
+
     /// <summary>
     /// Tactical arcade AI controller with dynamic counter-pick personalities:
     /// +1 Advantage = aggressive bully pressure; -1 Disadvantage = evasive trickster baits & wall vaults;
@@ -37,6 +44,7 @@ namespace TinyWrecks.Gameplay
         public string CurrentTacticName => _tactic.ToString();
         public int CurrentMatchupScore { get; private set; }
         public bool IsExecutingWheelie => _tactic == AiTactic.WheelieStrike;
+        public AiDifficulty Difficulty { get; set; } = AiDifficulty.Normal;
 
         public void ResetState()
         {
@@ -117,7 +125,8 @@ namespace TinyWrecks.Gameplay
             VehicleController opponent,
             ArenaController arena,
             bool isSuddenDeath,
-            float dt)
+            float dt,
+            Vector2? nearestAllyPos = null)
         {
             if (self == null || self.IsDead || self.ChassisRb == null)
             {
@@ -361,6 +370,14 @@ namespace TinyWrecks.Gameplay
 
             // Priority 6: Opportunistic Vulnerability & Wheelie Counter Punish
             float punishTiltThreshold = CurrentMatchupScore < 0 ? 22f : (CurrentMatchupScore > 0 ? 24f : 28f);
+            if (Difficulty == AiDifficulty.Easy)
+            {
+                punishTiltThreshold += 9f;
+            }
+            else if (Difficulty == AiDifficulty.Hard)
+            {
+                punishTiltThreshold -= 5f;
+            }
             if (hasOpp && ((_wantInstantCounter && oppGrounded) || (Mathf.Abs(oppAngle) > punishTiltThreshold && absDx < 6.5f)))
             {
                 _wantInstantCounter = false;
@@ -523,8 +540,24 @@ namespace TinyWrecks.Gameplay
                 }
             }
 
+            float desiredAxis = EvaluateGroundTacticAxis(self, pos, vel, dirToOpp, absDx, arena, angle, isBoss);
+            if (nearestAllyPos.HasValue && selfGrounded && hasOpp)
+            {
+                Vector2 allyPos = nearestAllyPos.Value;
+                float allyDxFromOpp = allyPos.x - oppPos.x;
+                float selfDxFromOpp = pos.x - oppPos.x;
+                bool sameSide = allyDxFromOpp * selfDxFromOpp > 0f;
+                bool selfIsBehindAlly = Mathf.Abs(selfDxFromOpp) > Mathf.Abs(allyDxFromOpp);
+                float allyGap = Mathf.Abs(pos.x - allyPos.x);
+                if (sameSide && selfIsBehindAlly && allyGap < 2.3f && absDx > 2.2f)
+                {
+                    // Mild anti-clumping offset so multi-bot waves flank instead of stacking bumper-to-bumper.
+                    desiredAxis *= 0.25f;
+                }
+            }
+
             _heldAxis = ApplyOpenEdgeSafetyFilter(
-                EvaluateGroundTacticAxis(self, pos, vel, dirToOpp, absDx, arena, angle, isBoss),
+                desiredAxis,
                 self, arena, pos, vel, gravityMag);
             return BuildFrame(_heldAxis);
         }
@@ -622,7 +655,7 @@ namespace TinyWrecks.Gameplay
             if (CurrentMatchupScore > 0)
             {
                 if (canWheelie && absDx >= 2.2f && absDx <= 5.2f && _wheelieCooldown <= 0f &&
-                    Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity) * 0.85f)
+                    Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity) * 0.85f * GetDifficultyWheelieMultiplier())
                 {
                     _wheelieCooldown = 1.25f;
                     SwitchTactic(AiTactic.WheelieStrike, Random.Range(0.85f, 1.05f));
@@ -743,7 +776,7 @@ namespace TinyWrecks.Gameplay
             }
 
             if (canWheelie && absDx >= 2.0f && absDx <= 5.6f && _wheelieCooldown <= 0f &&
-                Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity))
+                Random.value < GetWheelieStrikeChance(self, dirToOpp, isLowGravity) * GetDifficultyWheelieMultiplier())
             {
                 _wheelieCooldown = 1.25f;
                 SwitchTactic(AiTactic.WheelieStrike, Random.Range(0.85f, 1.05f));
@@ -1083,8 +1116,27 @@ namespace TinyWrecks.Gameplay
             SwitchTactic(AiTactic.WallVault, Random.Range(1.05f, 1.40f));
         }
 
+        private float GetDifficultyWheelieMultiplier()
+        {
+            return Difficulty switch
+            {
+                AiDifficulty.Easy => 0.55f,
+                AiDifficulty.Hard => 1.18f,
+                _ => 1f
+            };
+        }
+
         private void SwitchTactic(AiTactic next, float duration)
         {
+            if (Difficulty == AiDifficulty.Easy && (next == AiTactic.StalkWait || next == AiTactic.FeintBait))
+            {
+                duration *= 1.25f;
+            }
+            else if (Difficulty == AiDifficulty.Hard && next == AiTactic.StalkWait)
+            {
+                duration *= 0.80f;
+            }
+
             _tactic = next;
             _tacticDuration = duration;
             _tacticTimer = duration;

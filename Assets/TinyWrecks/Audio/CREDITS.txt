@@ -1,0 +1,76 @@
+Tiny Wrecks — External Audio Credits
+=====================================
+All external music and vehicle engine loops in Assets/TinyWrecks/Audio/ are
+released under CC0 1.0 Universal (Public Domain) or CC-BY 3.0 Attribution:
+  - CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/
+  - CC-BY 3.0: https://creativecommons.org/licenses/by/3.0/
+
+Music (Assets/TinyWrecks/Audio/Music/)
+--------------------------------------
+Pack: 4 Chiptunes (Adventure) — Juhani Junkala (SubspaceAudio)
+Source: https://opengameart.org/content/4-chiptunes-adventure
+License: CC0 1.0 Universal
+  - Bgm_Menu.ogg              ("4. Stage Select.ogg")
+  - Bgm_Battle_01_Stage1.ogg  ("1. Stage 1.ogg")
+  - Bgm_Battle_02_Stage2.ogg  ("2. Stage 2.ogg")
+  - Bgm_Boss.ogg              ("3. Boss Fight.ogg")
+
+Pack: NES Shooter Music (5 tracks, 3 jingles) — Chris_M_The_Gam... (OpenGameArt)
+Source: https://opengameart.org/content/nes-shooter-music-5-tracks-3-jingles
+License: CC0 1.0 Universal
+  - Bgm_Battle_03_Mars.ogg    ("Mars.ogg")
+  - Bgm_Battle_04_Mercury.ogg ("Mercury.ogg")
+  - Bgm_Battle_05_Venus.ogg   ("Venus.ogg")
+
+Vehicle Engine Loops (Assets/TinyWrecks/Audio/Engines/)
+-------------------------------------------------------
+Pack: Car Engine Loop 96kHz, 4s — Iwan "qubodup" Gabovitch
+Source: https://opengameart.org/content/car-engine-loop-96khz-4s
+License: CC-BY 3.0
+  - Engine_0_Buggy.mp3        ("engine-loop-prev.mp3")
+
+Pack: Engine-loop heavy vehicle/tank — Nayckron
+Source: https://opengameart.org/content/engine-loop-heavy-vehicletank
+License: CC-BY 3.0
+  - Engine_1_MonsterTruck.ogg ("engine_heavy_fast_loop_0.ogg")
+  - Engine_3_HeavyTruck.ogg   ("engine_heavy_loop_1.ogg")
+  - Engine_7_ArmoredApc.ogg   ("engine_heavy_average_loop_0.ogg")
+  - Engine_8_Dozer.ogg        ("engine_heavy_slow_loop_0.ogg")
+
+Pack: racing car engine sound loops — domasx2 (for banditracer.eu)
+Source: https://opengameart.org/content/racing-car-engine-sound-loops
+License: CC0 1.0 Universal
+  - Engine_2_Formula.wav      ("loop_2_0.wav")
+  - Engine_4_StuntBike.wav    ("loop_4_0.wav")
+
+Pack: Toy Car Motor Loop — Iwan "qubodup" Gabovitch
+Source: https://opengameart.org/content/toy-car-motor-loop
+License: CC-BY 3.0
+  - Engine_5_Forklift.mp3     ("toy_car_motor_engine_loop_sound.mp3")
+
+Pack: Engine Sound — kurt
+Source: https://opengameart.org/content/engine-sound
+License: CC-BY 3.0
+  - Engine_6_SchoolBus.ogg    ("enginehum.ogg")
+
+Sound Effects (Assets/TinyWrecks/Audio/Sfx/)
+--------------------------------------------
+Pack: Rumble/explosion — Michel Baradari
+Source: https://opengameart.org/content/rumbleexplosion
+License: CC-BY 3.0
+  - Sfx_LavaEruption.mp3      ("rumble.flac_.mp3")
+
+Pack: Lava loop — Blender Foundation (Yo Frankie!)
+Source: https://opengameart.org/content/lava-loop
+License: CC-BY 3.0
+  - Sfx_LavaLoop.mp3          ("ll.mp3")
+
+Pack: Lava splash — Michel Baradari
+Source: https://opengameart.org/content/lava-splash
+License: CC-BY 3.0
+  - Sfx_LavaSplash.mp3        ("a_1.mp3")
+
+Pack: Acid burn sounds — mikhog (derived from Michel Baradari lava splash)
+Source: https://opengameart.org/content/acid-burn-sounds
+License: CC-BY 3.0
+  - Sfx_LiquidSizzle.mp3      ("acid burn small.mp3")

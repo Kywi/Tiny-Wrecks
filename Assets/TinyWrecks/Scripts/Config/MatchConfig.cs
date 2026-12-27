@@ -17,7 +17,7 @@ namespace TinyWrecks.Config
         public float suddenDeathDelaySeconds = 15f;
 
         [Min(0.1f)]
-        public float lavaRiseSpeed = 1.45f;
+        public float lavaRiseSpeed = 0.76f;
 
         public float lavaMaxTopY = 5.2f;
 

@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: TinyWrecks.Runtime::TinyWrecks.Config.MatchConfig
   starsToWin: 5
   suddenDeathDelaySeconds: 15
-  lavaRiseSpeed: 1.15
+  lavaRiseSpeed: 0.76
   lavaMaxTopY: 3.2
   koSlowMoTimeScale: 0.2
   koSlowMoDurationRealtime: 1.05

@@ -394,7 +394,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: -10
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 21300000, guid: bbfa3f60378777742ba5839af153fe49, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 9b8cc09b1dd9c104995fe2ff03e69411, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -1314,7 +1314,7 @@ SpriteRenderer:
   m_SortingOrder: 15
   m_MaskInteraction: 0
   m_Sprite: {fileID: 21300000, guid: 19943c7ca3c1479478a5d943a1d24ada, type: 3}
-  m_Color: {r: 0.11764706, g: 0.9019608, b: 0.47843137, a: 0.88}
+  m_Color: {r: 0.11764706, g: 0.9019608, b: 0.47843137, a: 0.92}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 2
@@ -2231,8 +2231,9 @@ MonoBehaviour:
   lavaHalfHeight: 5
   hiddenLavaTopY: -4.5
   hideLavaUntilSuddenDeath: 0
-  liquidCoreColor: {r: 0.11764706, g: 0.9019608, b: 0.47843137, a: 0.88}
+  liquidCoreColor: {r: 0.11764706, g: 0.9019608, b: 0.47843137, a: 0.92}
   liquidCrustColor: {r: 0.61960787, g: 1, b: 0.3019608, a: 1}
+  liquidGlowSprite: {fileID: 21300000, guid: fe7448042bc8b7042855156dbba1de03, type: 3}
   minOrthoSize: 6
   maxOrthoSize: 8.4
   minCenterBounds: {x: -4, y: -0.8}
@@ -2263,7 +2264,7 @@ Transform:
   m_GameObject: {fileID: 8990182798235211773}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 4.86, z: 0}
+  m_LocalPosition: {x: 0, y: 4.96, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -2318,12 +2319,12 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 16
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 21300000, guid: 19943c7ca3c1479478a5d943a1d24ada, type: 3}
+  m_Sprite: {fileID: 21300000, guid: ea338f00a5fdf5247ba7b65d7fd973eb, type: 3}
   m_Color: {r: 0.61960787, g: 1, b: 0.3019608, a: 1}
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 2
-  m_Size: {x: 32, y: 0.28}
+  m_Size: {x: 34, y: 0.78}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
